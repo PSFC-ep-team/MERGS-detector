@@ -80,9 +80,9 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 	xml.SubElement(definitions, "constant", name="EventsToRun", value=f"{num_particles}")
 	xml.SubElement(definitions, "constant", name="ParticleNumber", value=f"{beam.number}")
 	xml.SubElement(definitions, "quantity",
-	               name="BeamOffsetX", type="coordinate", value="0", unit="cm")
+	               name="BeamOffsetX", type="coordinate", value=f"{beam.x}", unit="cm")
 	xml.SubElement(definitions, "quantity",
-	               name="BeamOffsetY", type="coordinate", value="0", unit="cm")
+	               name="BeamOffsetY", type="coordinate", value=f"{beam.y}", unit="cm")
 	if beam.shape == "circular":
 		xml.SubElement(definitions, "quantity",
 		               name="BeamOffsetZ", type="coordinate", value=f"{-beam.distance}", unit="cm")
@@ -124,7 +124,7 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 		xml.SubElement(solid_group, solid.kind, name=f"solid{i}",
 		               lunit="cm", **{key: f"{value}" for key, value in solid.kwargs.items()})
 	xml.SubElement(solid_group, "box", name="infinite_void",
-	               x="20", y="20", z="20", lunit="cm")
+	               x="100", y="100", z="100", lunit="cm")
 
 	# fill in the remaining information
 	for i, solid in enumerate(solids):
@@ -187,7 +187,7 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 	output_data["z_incident"] /= 10
 
 	# the VRML file adds a bunch of additional particles for some reason so please remove those now
-	if debug_mode:
+	if debug_mode and len(output_data) > 1:
 		breakpoints = nonzero(diff(output_data["EventID"]) < 0)[0] + 1
 		if breakpoints.size > 1:
 			raise ValueError("the event IDs are all messed up; I only expected to find one place where they regress.")
@@ -226,7 +226,7 @@ class Beam:
 	def __init__(
 			self, particle: str, energy: float | Spectrum,
 			shape: Literal["circular", "rectangular", "ambient"] = "circular",
-			diameter=0.0, width=0.0, height=0.0, distance=10.0):
+			diameter=0.0, width=0.0, height=0.0, x=0.0, y=0.0, distance=10.0,):
 		"""
 		a type of radiation
 		:param particle: the name of the particle
@@ -235,7 +235,9 @@ class Beam:
 		:param diameter: the diameter of the beam if circular (cm)
 		:param width: the width of the beam if rectangular (cm)
 		:param height: the height of the beam if rectangular (cm)
-		:param distance: the standoff distance of the source from the origin
+		:param x: the x-coordinate of the center of the beam
+		:param y: the y-coordinate of the center of the beam
+		:param distance: the z-distance of the source from the origin, or the radius of the ambient source
 		"""
 		self.particle_name = particle
 		self.rest_mass = PARTICLE_DATA[particle]["rest_mass"]  # MeV/c²
@@ -246,6 +248,8 @@ class Beam:
 		self.shape = shape
 		self.width = width
 		self.height = height
+		self.x = x
+		self.y = y
 		self.distance = distance
 		if shape != "circular" and diameter != 0:
 			raise ValueError("you can't pass a diameter unless the source is circular")
