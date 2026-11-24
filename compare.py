@@ -1,7 +1,7 @@
 from concurrent.futures import ProcessPoolExecutor
 import logging
 import os
-from typing import Literal
+from typing import Literal, Optional
 
 import matplotlib.pyplot as plt
 from numpy import inf, array, empty, interp, loadtxt, median
@@ -79,7 +79,7 @@ def optimize_and_evaluate_detector(material: str, signal_sensitivity: float, spe
 	width, length, depth, lower_threshold, upper_threshold, _, _ = optimize_detector(material, signal_sensitivity, spectrometric_quality, optimistic, mode, energy)
 	return evaluate_detector(
 		material, width, length, depth, lower_threshold, upper_threshold, energy, optimistic=optimistic,
-		plot=energy == 16.7 and signal_sensitivity == .80 and optimistic)
+		plot_filename=f"optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}_{material}_{mode}_{'spectrometer' if spectrometric_quality > 0 else 'detector'}_response_to_{energy:.1f}MeV.pdf")
 
 
 def plot_detector_concept(
@@ -130,7 +130,7 @@ def plot_detector_concept(
 	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}.pdf")
 
 
-def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, incident_energy: float, optimistic: bool, plot=False) -> tuple[float, float]:
+def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, incident_energy: float, optimistic: bool, plot_filename: Optional[str] = None) -> tuple[float, float]:
 	""" calculate the range of possible background levels (per signal particle) and the total count rate of this detector """
 	num_background_particles = round(10_000_000/(width*depth*length)**(1/3))
 	background = calculate_background_sensitivity(
@@ -144,7 +144,7 @@ def evaluate_detector(material: str, width: float, length: float, depth: float, 
 		num_background_particles=num_background_particles,
 		use_percentiles=False))
 
-	if plot:
+	if plot_filename is not None:
 		logging.debug("plotting the histogram for a detector...")
 		plot_responses(
 			Detector(
@@ -153,6 +153,7 @@ def evaluate_detector(material: str, width: float, length: float, depth: float, 
 			),
 			num_background_particles=num_background_particles,
 			incident_energy=incident_energy,
+			filename=plot_filename,
 		)
 		logging.info(f"{width:.1f} cm × {depth:.1f} cm detector: B/S = {background:.2g}; total signal rate = {count_rate:.2g} cps")
 

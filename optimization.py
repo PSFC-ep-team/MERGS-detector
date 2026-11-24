@@ -4,10 +4,10 @@ import json
 import os
 import logging
 from time import time
-from typing import Callable, Literal
+from typing import Callable, Literal, Optional
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import LogLocator, MultipleLocator
+from matplotlib.ticker import LogLocator
 from numpy import pi, array, linspace, savetxt, loadtxt, sqrt, concatenate, diff, interp, \
 	quantile, nanmax, geomspace, percentile, inf, nan, histogram, log, isnan
 from scipy import optimize
@@ -112,7 +112,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, str], spectrometr
 
 	logging.info("done!")
 
-def plot_responses(detector: Detector, incident_energy: float, num_background_particles=5_000_000):
+def plot_responses(detector: Detector, incident_energy: float, num_background_particles=5_000_000, filename: Optional[str] = None):
 	""" plot the response of a given detector design to all three kinds of radiation """
 	num_electrons, num_neutrons, num_photons = 1_000_000, num_background_particles, num_background_particles
 	electron_beam = Beam("electron", tight_spectrum(incident_energy), width=detector.width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
@@ -164,9 +164,10 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 	plt.xlabel("Deposited energy (MeV)")
 	plt.ylabel("Counts (MeV⁻¹·s⁻¹)")
 	plt.tight_layout()
-	filename = f"figures/{detector.material_name}_{detector.width:.1f}cmx{detector.length:.1f}cmx{detector.depth:.1f}cm_response.pdf"
-	plt.savefig(filename)
-	logging.info(f"Saved response plot to {filename}")
+	if filename is None:
+		filename = f"{detector.material_name}_{detector.width:.1f}cmx{detector.length:.1f}cmx{detector.depth:.1f}cm_response"
+	plt.savefig(f"figures/{filename}.pdf")
+	logging.info(f"Saved response plot to figures/{filename}.pdf")
 
 
 def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> list[tuple[float, float, float, float, float, float, float]]:
