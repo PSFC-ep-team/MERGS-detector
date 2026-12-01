@@ -1,4 +1,3 @@
-from math import ceil
 import os
 import shutil
 from typing import Sequence
@@ -17,6 +16,7 @@ COLORMAP = ListedColormap(loadtxt("data/cmap_black_blue.csv", delimiter=","))
 
 
 def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Sequence[float]], foil_thickness=0.02, num_particles=5):
+	print(f"animating a {sum(widths)} cm hodoscope of {sum(len(column) for column in depths)} channels")
 	# first, set up the simulation geometry
 	solids = []
 	boxen = []
@@ -81,13 +81,15 @@ def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Seque
 		x = interp(photon_energy, dispersion_curve[:, 0], dispersion_curve[:, 1])
 		dispersion = interp(photon_energy, dispersion_curve[:, 0], gradient(dispersion_curve[:, 1], dispersion_curve[:, 0]))
 		beam = Beam(particle="electron", energy=photon_energy - 0.26, shape="circular", x=x, diameter=0.3*dispersion)
-		entries.append(simulate("EJ-276D", solids, beam, num_particles=num_particles))
+		entries.append(simulate("EJ-276D", solids, beam, num_particles=num_particles, full_output=True))
 
 	# collect the results into a list of vectors representing each particle's response
+	incident_xs = empty(num_particles*len(photon_energies))
 	responses = zeros((num_particles*len(photon_energies), len(boxen)))
 	for i in range(num_particles):
 		for j, photon_energy in enumerate(photon_energies):
-			for entry in entries[j]:
+			incident_xs[i*len(photon_energies) + j] = entries[j][(entries[j]["EventID"] == i) & (entries[j]["TrackID"] == 1)]["x_incident"][0]
+			for entry in entries[j][entries[j]["EventID"] == i]:
 				if entry["EventID"] == i:
 					responses[i*len(photon_energies) + j, int(entry["detector"])] += entry["E_depositedMeV"]
 
@@ -100,22 +102,27 @@ def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Seque
 	frames_per_particle = 8
 	os.makedirs("figures/frames", exist_ok=True)
 	fig, ax = plt.subplots(1, 1, facecolor="black", figsize=(
-			max(right for left, bottom, right, top in boxen) + 2,
-			max(bottom for left, top, right, bottom in boxen) + 2))
-	ax.set_xmargin(0)
-	ax.set_ymargin(0)
-	ax.axis("off")
+			0.5*(max(right for left, bottom, right, top in boxen) + 2),
+			0.5*(max(bottom for left, top, right, bottom in boxen) + 2)))
 	patches = []
 	for left, top, right, bottom in boxen:
 		patches.append(Rectangle(
 			(left, top), right - left, bottom - top,
 			edgecolor="white", linewidth=1.0))
 		ax.add_patch(patches[-1])
+	arrow = plt.annotate("", (-1, -1), (-1, -1), arrowprops=dict(width=2.0, color="#FFBF00"))
 	ax.set_xlim(-1, max(right for left, bottom, right, top in boxen) + 1)
 	ax.set_ylim(max(bottom for left, top, right, bottom in boxen) + 1, -1)
+	ax.axis("off")
+	ax.set_xmargin(0)
+	ax.set_ymargin(0)
+	fig.tight_layout()
 	for i in range(len(responses)):
 		for j in range(frames_per_particle):
 			frame_index = i*frames_per_particle + j
+			arrow.xy = (incident_xs[i], 0)
+			arrow.xyann = (incident_xs[i], -1)
+			arrow.arrow_patch.set_alpha(1 - j/frames_per_particle)
 			for k, patch in enumerate(patches):
 				value = 0
 				for iota in range(i - 3, i + 1):
@@ -123,7 +130,7 @@ def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Seque
 					decay_function = (1 - decay_time/4)**2
 					value += responses[iota%len(responses), k]*decay_function
 				patch.set_facecolor(COLORMAP(sqrt(value/(1.5*responses.max()))))
-			fig.savefig(f"figures/frames/frame_{frame_index:03d}.png", dpi=72)
+			fig.savefig(f"figures/frames/frame_{frame_index:03d}.png", dpi=144)
 
 	# compile the frames into a GIF
 	print("moving frames back into memory...")
@@ -166,11 +173,11 @@ if __name__ == "__main__":
 	)
 	animate_hodoscope(
 		name="narrow",
-		widths=[1.0]*20,
-		depths=[[5.7 + (i/19)**1.5*(9.3 - 5.7)] for i in range(20)],  # this interpolation is not exact; it's just for illustration
+		widths=[1.0]*24,
+		depths=[[5.7 + (i/23)**1.5*(9.3 - 5.7)] for i in range(24)],  # this interpolation is not exact; it's just for illustration
 	)
 	animate_hodoscope(
 		name="grid",
-		widths=[1.0]*20,
-		depths=[[1.0]*ceil(5.7 + (i/19)**1.5*(9.3 - 5.7)) for i in range(20)],
+		widths=[1.0]*24,
+		depths=[[1.0]*round(5.7 + (i/23)**1.5*(9.3 - 5.7)) for i in range(24)],
 	)
