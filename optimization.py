@@ -4,7 +4,7 @@ import json
 import os
 import logging
 from time import time
-from typing import Callable, Literal, Optional
+from typing import Callable, Literal, Optional, Any
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import LogLocator
@@ -33,7 +33,7 @@ NEUTRON_FLUX_RATE = sum(data[:, 2])/100.  # particle/cm²/s
 PHOTON_FLUX_RATE = sum(data[:, 4])/100. # particle/cm²/s
 
 
-def plot_pareto_fronts(materials: list[str], styles: dict[str, str], spectrometric: bool):
+def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], spectrometric: bool):
 	os.makedirs("figures", exist_ok=True)
 
 	fronts = {}
@@ -48,13 +48,21 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, str], spectrometr
 
 	# plot the pareto fronts of performance
 	logging.info("Generating final plots...")
-	for optimistic in [True, False]:
-		plt.figure(figsize=(4.0, 4.0))
-		for material in fronts.keys():
-			plt.plot(
-				concatenate([[0], fronts[material][optimistic][:, 5]]),
-				concatenate([[0], fronts[material][optimistic][:, 6]]),
-				styles[material], label=material)
+	plt.figure(figsize=(4.0, 4.0))
+	for material in fronts.keys():
+		plt.plot(
+			concatenate([[0], fronts[material][False][:, 5]]),
+			concatenate([[0], fronts[material][False][:, 6]]),
+			label=material, **styles[material])
+		plt.plot(
+			concatenate([[0], fronts[material][True][:, 5]]),
+			concatenate([[0], fronts[material][True][:, 6]]),
+			**styles[material])
+		plt.fill_betweenx(
+			concatenate([[0], fronts[material][False][:, 5]]),
+			concatenate([[0], fronts[material][False][:, 6]]),
+			concatenate([[0], fronts[material][True][:, 6]]),
+			alpha=1/4, edgecolor="none", **styles[material])
 		plt.grid()
 		plt.xlim(0, 10)
 		plt.ylim(0, 1)
@@ -67,10 +75,10 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, str], spectrometr
 		# plot the actual design variables
 		fig, axs = plt.subplots(3, 1, sharex=True, gridspec_kw=dict(hspace=0))
 		for material in fronts.keys():
-			axs[0].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 0], styles[material], label=material)
-			axs[1].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 2], styles[material])
-			axs[2].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 3], styles[material])
-			axs[2].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 4], styles[material])
+			axs[0].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 0], label=material, **styles[material])
+			axs[1].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 2], **styles[material])
+			axs[2].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 3], **styles[material])
+			axs[2].plot(fronts[material][optimistic][:, 6], fronts[material][optimistic][:, 4], **styles[material])
 		axs[0].legend()
 		axs[0].grid()
 		axs[0].set_ylabel("Width (cm)")
@@ -136,10 +144,10 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 		(photon_response, photon_weight, "tab:green", "Photons"),
 		(neutron_response, neutron_weight, "tab:gray", "Neutrons"),
 	]
-	for response, weight, color, label in particles:
+	for response, weight, color, label in particles[::-1]:
 		counts[label] = weight*histogram(response, energy_bins)[0]/diff(energy_bins)
 		plt.stairs(counts[label], energy_bins, fill=True, color=color, alpha=1/4, label=label)
-	for response, weight, color, label in particles:
+	for response, weight, color, label in particles[::-1]:
 		plt.stairs(counts[label], energy_bins, fill=False, color=color, alpha=1)
 	# plot the thresholds
 	plt.axvline(detector.lower_threshold, linestyle="--", color="k")
@@ -191,7 +199,7 @@ def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> l
 		for sensitivity in signal_sensitivities:
 			results.append(executor.submit(
 				optimize_detector,
-				material, sensitivity, 0.5 if spectrometric else 0.0, optimistic, "any", 16.7,
+				material, sensitivity, 1/3 if spectrometric else 0, optimistic, "any", 16.7,
 			))
 		designs = []
 		for result in results:
@@ -528,7 +536,12 @@ if __name__ == "__main__":
 
 	plot_pareto_fronts(
 		["EJ-276D", "EJ-100", "LaBr3", "silicon"],
-		{"EJ-276D": "C2.-", "EJ-100": "C2--", "LaBr3": "C0-", "silicon": "C1:"},
+		{
+			"EJ-276D": dict(color="C2", linestyle="-."),
+			"EJ-100": dict(color="C2", linestyle="--"),
+			"LaBr3": dict(color="C0", linestyle="-"),
+			"silicon": dict(color="C1", linestyle=":"),
+		},
 		args.require_spectrometry,
 	)
 	plt.show()

@@ -45,7 +45,7 @@ def compare():
 					for energy in incident_energies:
 						results.append(pool.submit(
 							optimize_and_evaluate_detector,
-							material, signal_sensitivity, .5 if mode != "strip" else .0, optimistic, mode, energy,
+							material, signal_sensitivity, 1/3 if mode != "strip" else 0, optimistic, mode, energy,
 						))
 					for j, (energy, result) in enumerate(zip(incident_energies, results)):
 						try:
