@@ -29,8 +29,8 @@ BACKGROUND_NEUTRON_SPECTRUM = Spectrum(
 	"scattered neuts", (data[:, 0] + data[:, 1])/2, data[:, 2])
 BACKGROUND_PHOTON_SPECTRUM = Spectrum(
 	"scattered phots", (data[:, 0] + data[:, 1])/2, data[:, 4])
-NEUTRON_FLUX_RATE = sum(data[:, 2])/100.  # particle/cm²/s
-PHOTON_FLUX_RATE = sum(data[:, 4])/100. # particle/cm²/s
+NEUTRON_FLUX_RATE = 3e4  # n/cm²/s
+PHOTON_FLUX_RATE = 5e3 # γ/cm²/s
 
 
 def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], spectrometric: bool):
