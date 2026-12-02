@@ -177,14 +177,15 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 
 	# read the output
 	try:
-		output_data = genfromtxt(f"{run_dir}/output.dat", names=True, comments=None)
+		output_data = genfromtxt(f"{run_dir}/output.dat", names=True, comments=None, dtype=None)
 	except FileNotFoundError:
 		raise RuntimeError("Geant4 failed to run.")
 
 	# convert mm to cm
-	output_data["x_incident"] /= 10
-	output_data["y_incident"] /= 10
-	output_data["z_incident"] /= 10
+	if output_data.size > 0:
+		output_data["x_incident"] /= 10
+		output_data["y_incident"] /= 10
+		output_data["z_incident"] /= 10
 
 	# the VRML file adds a bunch of additional particles for some reason so please remove those now
 	if debug_mode and len(output_data) > 1:

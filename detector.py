@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import os
 
-from numpy import inf, histogram, array, isclose, sqrt, concatenate, quantile
+from numpy import inf, array, isclose, histogram, linspace, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
+import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
 
 from data import MATERIAL_DATA
 from simulation import Beam, simulate, Solid, Spectrum
+
+
+VERBINSKI_DATA = genfromtxt("data/verbinski_light_yields.csv", names=True, delimiter=",")
 
 
 def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, use_cache=False, skip_undetectable_tracks=True) -> tuple[float, float, float, float]:
@@ -81,7 +85,7 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 
 
 def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> tuple[NDArray, NDArray]:
-	""" run a simulation for this detector and extract the total energy deposition of each interacting particle in both this and adjacent detectors """
+	""" run a simulation for this detector and extract the total light output from each interacting particle in both this and adjacent detectors """
 	solids = []
 	# instantiate three adjacent detectors
 	for x in [-detector.width - detector.separation, 0, detector.width + detector.separation]:
@@ -96,14 +100,97 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 		detector.material_name,
 		solids,
 		beam,
-		num_particles)
+		num_particles,
+		full_output=True)
+
+	# discard useless rows
+	entries = entries[entries["E_depositedMeV"] > 0]
+	# no one talks about positrons but since no one talks about it I think that means they have to be the same as electrons?
+	entries["ParticleName"][entries["ParticleName"] == "e+"] = "e-"
 
 	# sort particles by detector
 	responses = []
+	present_particles = list(set(entries["ParticleName"]))
 	for detector_index in range(3):
-		responses.append(entries[entries["detector"] == detector_index]["E_depositedMeV"])
+		probabilities = []
+		response = []
+		for particle in present_particles:
+			local_entries = entries[(entries["detector"] == detector_index) & (entries["ParticleName"] == particle)]
+			interacting_events = local_entries["EventID"][diff(concatenate([[-1], local_entries["EventID"]])) > 0]
+			energy_deposited = histogram(
+				local_entries["EventID"],
+				weights=local_entries["E_depositedMeV"],
+				bins=concatenate([interacting_events, [inf]]))[0]
+			light_yield = calculate_light_yield(
+				energy_deposited, particle, detector.material_name)
+			light_yield = light_yield[light_yield > 0]
+			response.append(light_yield)
+			probabilities.append(light_yield.size/num_particles)
+		# check to make sure we're not ignoring important synergies
+		for i in range(len(probabilities)):
+			for j in range(i):
+				if probabilities[i]*probabilities[j] > .01:
+					raise ValueError(f"this response function contains significant components from both {present_particles[i]} ({probabilities[i]:.1%}) and {present_particles[j]} ({probabilities[j]:.1%}), so I don't know how to calculate the light yield of compound pulses.")
+		responses.append(concatenate(response))
 
 	return responses[1], concatenate([responses[0], responses[2]])  # combine the two adjacent detectors when you return
+
+
+def calculate_light_yield(deposited_energy: float | NDArray, particle: str, material: str) -> float | NDArray:
+	"""
+	calculate the pulse height in MeVee from this particle depositing energy in this material
+	:param deposited_energy: the amount of energy transfered to the material (MeV)
+	:param particle: the type of particle
+	:param material: the medium in which energy is being deposited
+	:return: the amount of light produced (MeVee)
+	"""
+	if particle == "e-":
+		# by definition
+		return deposited_energy
+	elif particle == "e+":
+		# assume positrons behave the same as electrons?
+		return calculate_light_yield(deposited_energy, "e-", material)
+	elif material == "silicon":
+		# not a scintillator; based on released charge carriers
+		return deposited_energy
+	elif material in ["quartz", "PMMA"]:
+		raise NotImplementedError("I don't know how light yield in cherenkov detectors works")
+	elif material == "EJ-276D" and particle == "proton":
+		# Ngo et al, Nucl Inst Method Phys Res A 1051 (2023), 168216
+		return 0.73*deposited_energy - 3.5*(1 - exp(-0.20*deposited_energy))
+	elif material == "EJ-276D":
+		# assume EJ-276D is similar to EJ-301
+		return calculate_light_yield(deposited_energy, particle, "EJ-301")
+	elif material == "EJ-301" and particle in ["proton", "carbon", "alpha"]:
+		# Verbinski et al, Nucl Inst Method 65 (1968), p 8--25
+		return interp(deposited_energy, VERBINSKI_DATA["energy"], VERBINSKI_DATA[particle])*(2*1.28**2/(2*1.28 + 0.510999))
+	elif material == "EJ-301" and particle == "deuteron":
+		# Di Fulvio et al (2016)
+		deposited_energy = 9/8*deposited_energy
+		return 0.61*deposited_energy - 3.13*(1 - np.exp(-0.16*deposited_energy))
+	elif material == "EJ-100":
+		# assume EJ-100 is similar to EJ-276
+		return calculate_light_yield(deposited_energy, particle, "EJ-276D")
+	elif particle in ["deuteron", "triton"]:
+		# assume deuterons and tritons have similar curves to protons
+		return calculate_light_yield(deposited_energy, "proton", material)
+	elif particle == "alpha":
+		# this is a _very_ rough estimate based on John Ball's graph for xylene
+		return calculate_light_yield(deposited_energy/2, "proton", material)
+	elif np.all(deposited_energy <= 0.05):
+		# negligible
+		return zeros_like(deposited_energy)
+	elif particle[-1] == "9" or particle[-2] in "0123456789":
+		# heavy ions (which I'm defining as 9 or heavier) are negligible per John Ball
+		return zeros_like(deposited_energy)
+	elif particle in ["neutron", "gamma"]:
+		# sometimes neutrons and photons deposit energy thru absorption and photoionization, in which case the energy is probably actually in a low-energy heavy ion so probably doesn't generate light, right?
+		return zeros_like(deposited_energy)
+	elif material in ["LaBr3", "LYSO"] and particle == "proton":
+		# no one knows??? I guess it must not be important... assuming max light yield is the most conservative
+		return deposited_energy
+	else:
+		raise ValueError(f"I don't know the light yield curve for {particle}s in {material}")
 
 
 class Detector:
@@ -142,3 +229,63 @@ def test_spectral_truncation():
 		detector, Beam("electron", spectrum),
 		num_particles=num_particles, skip_undetectable_tracks=True)
 	assert isclose(pure_sensitivity, clever_sensitivity, rtol=0.005)
+
+
+def test_light_yield():
+	import matplotlib.pyplot as plt
+
+	energy = linspace(0, 20, 201)
+
+	plt.figure(figsize=(4, 3))
+	plt.plot(energy, calculate_light_yield(energy, "proton", "EJ-301"), label="Protons")
+	plt.plot(energy, calculate_light_yield(energy, "alpha", "EJ-301"), label="Alphas")
+	plt.plot(energy, calculate_light_yield(energy, "carbon", "EJ-301"), label="Carbons")
+	plt.plot(energy, calculate_light_yield(energy, "e-", "EJ-301"), "k--", label="Electrons")
+	plt.legend()
+	plt.xlabel("Energy (MeV)")
+	plt.ylabel("Light output (MeVee)")
+	plt.xlim(0, 20)
+	plt.ylim(0, 20)
+	plt.tight_layout()
+	plt.savefig("figures/test_light_yield_ball_thesis_comparison.pdf")
+
+	plt.figure(figsize=(4, 3))
+	plt.plot(energy, calculate_light_yield(energy, "proton", "EJ-301"), label="EJ-301")
+	plt.plot(energy, calculate_light_yield(energy, "proton", "EJ-276D"), label="EJ-276D")
+	plt.legend()
+	plt.xlabel("Energy (MeV)")
+	plt.ylabel("Light output (MeVee)")
+	plt.xlim(0, 20)
+	plt.ylim(0, 20)
+	plt.tight_layout()
+	plt.savefig("figures/test_light_yield_organic_comparison.pdf")
+
+	plt.close("all")
+
+
+def test_response_functions():
+	import matplotlib.pyplot as plt
+
+	energy_bins = linspace(0, 20, 101)
+
+	for material in ["EJ-276D", "LaBr3"]:
+		plt.figure()
+		for energy, particle in [(14.05, "neutron"), (16.75, "photon")]:
+			plt.hist(
+				calculate_response(
+					Detector(material, 5, 5, 5),
+					Beam(particle, energy),
+					num_particles=100_000,
+				)[0],
+				bins=energy_bins,
+				alpha=0.5,
+				label=particle.capitalize() + "s"
+			)
+		plt.legend()
+		plt.xlabel("Pulse height (MeVee)")
+		plt.xlim(0, 20)
+		plt.ylim(0, 4_000)
+		plt.tight_layout()
+		plt.savefig(f"figures/test_response_function_of_{material}.pdf")
+
+	plt.close("all")
