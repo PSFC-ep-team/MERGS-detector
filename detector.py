@@ -41,7 +41,7 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 			lower_error = sqrt(max(0, detector.lower_threshold)/efficiency)
 			lower_cutoff = min(detector.lower_threshold, quantile(beam.energy.energies, .99, weights=beam.energy.probabilities, method="inverted_cdf")) - 10*lower_error
 			truncated_spectrum, simulated_fraction = beam.energy.truncate(lower_cutoff)
-			beam = Beam(beam.particle_name, truncated_spectrum, beam.shape, beam.diameter, beam.width, beam.height, beam.distance)
+			beam = Beam(beam.particle_name, truncated_spectrum, beam.shape, beam.diameter, beam.width, beam.height, beam.x, beam.y, beam.distance)
 		else:
 			simulated_fraction = 1
 	else:
