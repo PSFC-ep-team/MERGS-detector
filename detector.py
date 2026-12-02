@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from numpy import inf, array, isclose, histogram, linspace, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
+from numpy import inf, array, isclose, histogram, linspace, empty_like, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
@@ -105,33 +105,24 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 
 	# discard useless rows
 	entries = entries[entries["E_depositedMeV"] > 0]
-	# no one talks about positrons but since no one talks about it I think that means they have to be the same as electrons?
-	entries["ParticleName"][entries["ParticleName"] == "e+"] = "e-"
 
 	# sort particles by detector
 	responses = []
 	present_particles = list(set(entries["ParticleName"]))
 	for detector_index in range(3):
-		probabilities = []
-		response = []
+		local_entries = entries[entries["detector"] == detector_index]
+		entry_light_yield = empty_like(local_entries["E_depositedMeV"])
 		for particle in present_particles:
-			local_entries = entries[(entries["detector"] == detector_index) & (entries["ParticleName"] == particle)]
-			interacting_events = local_entries["EventID"][diff(concatenate([[-1], local_entries["EventID"]])) > 0]
-			energy_deposited = histogram(
-				local_entries["EventID"],
-				weights=local_entries["E_depositedMeV"],
-				bins=concatenate([interacting_events, [inf]]))[0]
-			light_yield = calculate_light_yield(
-				energy_deposited, particle, detector.material_name)
-			light_yield = light_yield[light_yield > 0]
-			response.append(light_yield)
-			probabilities.append(light_yield.size/num_particles)
-		# check to make sure we're not ignoring important synergies
-		for i in range(len(probabilities)):
-			for j in range(i):
-				if probabilities[i]*probabilities[j] > .01:
-					raise ValueError(f"this response function contains significant components from both {present_particles[i]} ({probabilities[i]:.1%}) and {present_particles[j]} ({probabilities[j]:.1%}), so I don't know how to calculate the light yield of compound pulses.")
-		responses.append(concatenate(response))
+			this_particle = local_entries["ParticleName"] == particle  # do the light yield curve for each particle species
+			entry_light_yield[this_particle] = calculate_light_yield(local_entries["E_depositedMeV"][this_particle], particle, detector.material_name)
+		local_entries = local_entries[entry_light_yield > 0]  # ignore any with 0 light yield
+		entry_light_yield = entry_light_yield[entry_light_yield > 0]
+		interacting_events = local_entries["EventID"][diff(concatenate([[-1], local_entries["EventID"]])) > 0]
+		light_yield = histogram(
+			local_entries["EventID"],
+			weights=entry_light_yield,
+			bins=concatenate([interacting_events, [inf]]))[0]
+		responses.append(light_yield)
 
 	return responses[1], concatenate([responses[0], responses[2]])  # combine the two adjacent detectors when you return
 
