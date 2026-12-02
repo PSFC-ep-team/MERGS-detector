@@ -1,7 +1,8 @@
 MATERIAL_DATA = {
 	"LaBr3": {
 		"density": 5.06,
-		"efficiency": 63_000.*.10,
+		"efficiency": 63_000.,
+		"information_carrier": "photon",
 		"elements": {
 			"La": 1,
 			"Br": 3,
@@ -9,7 +10,8 @@ MATERIAL_DATA = {
 	},
 	"LYSO": {
 		"density": 7.1,
-		"efficiency": 33_200.*.10,
+		"efficiency": 33_200.,
+		"information_carrier": "photon",
 		"elements": {
 			"Lu": 18,
 			"Y": 2,
@@ -19,7 +21,8 @@ MATERIAL_DATA = {
 	},
 	"EJ-276D": {
 		"density": 1.099,
-		"efficiency": 8_600.*.10,
+		"efficiency": 8_600.,
+		"information_carrier": "photon",
 		"elements": {
 			"C": 4944,
 			"H": 4647,
@@ -27,7 +30,8 @@ MATERIAL_DATA = {
 	},
 	"EJ-100": {
 		"density": 1.03,
-		"efficiency": 10_000.*.10,
+		"efficiency": 10_000.,
+		"information_carrier": "photon",
 		"elements": {
 			"C": 468,
 			"H": 516,
@@ -35,7 +39,8 @@ MATERIAL_DATA = {
 	},
 	"quartz": {
 		"density": 2.65,
-		"efficiency": 69.*.10,
+		"efficiency": 100_000.,  # assuming Cherenkov photons are 10 eV
+		"information_carrier": "photon",
 		"elements": {
 			"Si": 1,
 			"O": 2,
@@ -43,21 +48,22 @@ MATERIAL_DATA = {
 	},
 	"aluminum": {
 		"density": 2.699,
-		"efficiency": 0,
 		"elements": {
 			"Al": 1,
 		},
 	},
 	"silicon": {
 		"density": 2.329,
-		"efficiency": 276_000.,
+		"efficiency": 276_000.,  # based on the work function of silicon
+		"information_carrier": "electron/hole",
 		"elements": {
 			"Si": 1,
 		},
 	},
 	"PMMA": {
 		"density": 1.18,
-		"efficiency": 69.*.10,
+		"efficiency": 100_000.,  # assuming Cherenkov photons are 10 eV
+		"information_carrier": "photon",
 		"elements": {
 			"C": 5,
 			"H": 8,

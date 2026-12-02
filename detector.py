@@ -37,12 +37,18 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 		except FileNotFoundError:
 			pass
 
+	# estimate the resolution parameters
 	efficiency = MATERIAL_DATA[detector.material_name]["efficiency"]
+	if MATERIAL_DATA[detector.material_name]["information_carrier"] == "photon":
+		efficiency *= .10  # assume only 10% of photons are measured if it's a scintillator or cherenkov detector
+	α = 0.05 if MATERIAL_DATA[detector.material_name]["information_carrier"] == "photon" else 0
+	β = sqrt(1/efficiency)
+	resolution = lambda light_yield: light_yield * sqrt(α**2 + β**2/light_yield)
 
 	# truncate the spectrum to save time, since nothing lower than the lower threshold matters
 	if type(beam.energy) is Spectrum:
 		if skip_undetectable_tracks:
-			lower_error = sqrt(max(0, detector.lower_threshold)/efficiency)
+			lower_error = resolution(max(0, detector.lower_threshold))
 			lower_cutoff = min(detector.lower_threshold, quantile(beam.energy.energies, .99, weights=beam.energy.probabilities, method="inverted_cdf")) - 10*lower_error
 			truncated_spectrum, simulated_fraction = beam.energy.truncate(lower_cutoff)
 			beam = Beam(beam.particle_name, truncated_spectrum, beam.shape, beam.diameter, beam.width, beam.height, beam.x, beam.y, beam.distance)
@@ -54,16 +60,16 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 		simulated_fraction = 1
 
 	# do the simulation
-	energy_deposited_directly, energy_deposited_indirectly = calculate_response(detector, beam, num_particles)
+	direct_light_yield, indirect_light_yield = calculate_response(detector, beam, num_particles)  # MeVee
 
 	sensitivity, sensitivity_error = [], []
-	for energy_deposited in [energy_deposited_directly, energy_deposited_indirectly]:
+	for light_yield in [direct_light_yield, indirect_light_yield]:
 		# determine the energy resolution
-		energy_uncertainty = sqrt(energy_deposited/efficiency)
+		energy_uncertainty = resolution(light_yield)  # MeVee
 
 		# calculate the sensitivity to signal
-		lower_score = (detector.lower_threshold - energy_deposited)/energy_uncertainty
-		upper_score = (detector.upper_threshold - energy_deposited)/energy_uncertainty
+		lower_score = (detector.lower_threshold - light_yield)/energy_uncertainty
+		upper_score = (detector.upper_threshold - light_yield)/energy_uncertainty
 		probability_detected = 1/2*(erf(upper_score/sqrt(2)) - erf(lower_score/sqrt(2)))  # approximate the Poisson distribution as Gaussian so that it's continuus
 		sensitivity.append(
 			probability_detected.sum()/num_particles*simulated_fraction)
