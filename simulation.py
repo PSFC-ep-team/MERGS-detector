@@ -9,15 +9,16 @@ import subprocess
 from typing import Literal
 import xml.etree.ElementTree as xml
 
-from numpy import genfromtxt, savetxt, concatenate, sin, cos, array, stack, interp, isclose, hypot, count_nonzero, diff, \
+from numpy import savetxt, concatenate, sin, cos, array, stack, interp, isclose, hypot, count_nonzero, diff, \
 	unique, nonzero
 from numpy.typing import NDArray
+from ROOT import RDataFrame
 from scipy import integrate
 
 from data import PARTICLE_DATA, MATERIAL_DATA, ELEMENT_DATA
 
 
-def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_particles: int, debug_mode=False, full_output=False) -> NDArray:
+def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_particles: int, debug_mode=False, full_output=False) -> RDataFrame:
 	"""
 	run a Geant4 simulation of a beam of these particles hitting a detector.
 	:return: the track data from Grasshopper
@@ -61,7 +62,7 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 	xml.SubElement(material_info, "composite", ref="N", n="1.0")
 
 	# specify output settings
-	xml.SubElement(definitions, "constant", name="TextOutputOn", value="1")
+	xml.SubElement(definitions, "constant", name="TextOutputOn", value="0")
 	xml.SubElement(definitions, "constant", name="BriefOutputOn", value="0")
 	xml.SubElement(definitions, "constant", name="VRMLvisualizationOn", value="1" if debug_mode else "0")
 	xml.SubElement(definitions, "constant", name="EventsToAccumulate", value="100" if debug_mode else "0")
@@ -166,36 +167,37 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 
 		# clear previus output
 		try:
-			os.remove(f"{run_dir}/output.dat")
+			os.remove(f"{run_dir}/output.root")
 		except FileNotFoundError:
 			pass
 
 		# call the executable
 		print(f"Simulating {num_particles} {beam.particle_name}s...", end=" ")
-		subprocess.run(["grasshopper", "input.gdml", "output"], cwd=run_dir, stdout=subprocess.DEVNULL)
+		subprocess.run(["grasshopper", "input.gdml", "output.root"], cwd=run_dir, stdout=subprocess.DEVNULL)
 		print(f"done!")
 
 	# read the output
 	try:
-		output_data = genfromtxt(f"{run_dir}/output.dat", names=True, comments=None, dtype=None)
+		output_data = RDataFrame("tree", f"{run_dir}/output.root")
 	except FileNotFoundError:
 		raise RuntimeError("Geant4 failed to run.")
 
 	# convert mm to cm
-	if output_data.size > 0:
-		output_data["x_incident"] /= 10
-		output_data["y_incident"] /= 10
-		output_data["z_incident"] /= 10
+	if output_data.Count().GetValue() > 0:
+		output_data = output_data.Redefine("x_incident", "x_incident/10")
+		output_data = output_data.Redefine("y_incident", "y_incident/10")
+		output_data = output_data.Redefine("z_incident", "z_incident/10")
 
 	# the VRML file adds a bunch of additional particles for some reason so please remove those now
-	if debug_mode and len(output_data) > 1:
-		breakpoints = nonzero(diff(output_data["EventID"]) < 0)[0] + 1
+	if debug_mode and output_data.Count().GetValue() > 1:
+		event_ids = output_data.AsNumpy(["EventID"])["EventID"]
+		breakpoints = nonzero(diff(event_ids) < 0)[0] + 1
 		if breakpoints.size > 1:
 			raise ValueError("the event IDs are all messed up; I only expected to find one place where they regress.")
 		elif breakpoints.size == 0:
 			pass  # it's possible that enuff tracks will be missing that we don't see this, and that's fine
 		else:
-			output_data = output_data[breakpoints[0]:]
+			output_data = output_data.Range(int(breakpoints[0]), 0)
 
 	return output_data
 
@@ -300,14 +302,19 @@ def test_simulation():
 	tracks = simulate(
 		"silicon", [simple_box],
 		Beam("proton", uniform_spectrum, diameter=2),
-		num_particles=num_particles, full_output=True)
-	incident_tracks = tracks[unique(tracks["EventID"], return_index=True)[1]]
-	assert isclose(incident_tracks.size, num_particles/2, atol=200)
-	assert all(incident_tracks["x_incident"] >= 0)
-	assert all(hypot(incident_tracks["x_incident"], incident_tracks["y_incident"]) <= 1. + 1e-7)
-	assert all(incident_tracks["E_beamMeV"] <= 14.)
-	assert isclose(count_nonzero(incident_tracks["E_beamMeV"] > 10.), incident_tracks.size*2/7, atol=100)
-	assert all(incident_tracks["theta"] == 0.)
+		num_particles=num_particles, full_output=True
+	).AsNumpy([
+		"EventID", "E_beam", "x_incident", "y_incident", "theta",
+	])
+	tracks["r_incident"] = hypot(tracks["x_incident"], tracks["y_incident"])
+
+	incident = unique(tracks["EventID"], return_index=True)[1]
+	assert isclose(len(incident), num_particles/2, atol=200)
+	assert all(tracks["x_incident"][incident] >= 0)
+	assert all(tracks["r_incident"][incident] <= 1. + 1e-7)
+	assert all(tracks["E_beam"][incident] <= 14.)
+	assert isclose(count_nonzero(tracks["E_beam"][incident] > 10.), len(incident)*2/7, atol=100)
+	assert all(tracks["theta"][incident] == 0)
 
 
 def test_rectangular_beam():
@@ -317,8 +324,8 @@ def test_rectangular_beam():
 		"silicon", [simple_box],
 		Beam("proton", energy=14, shape="rectangular", width=2, height=2),
 		num_particles=num_particles, full_output=True)
-	incident_tracks = tracks[unique(tracks["EventID"], return_index=True)[1]]
-	assert len(incident_tracks) == num_particles
+	incident_indices = unique(tracks.AsNumpy(["EventID"])["EventID"])
+	assert len(incident_indices) == num_particles
 
 
 def test_spectrum():

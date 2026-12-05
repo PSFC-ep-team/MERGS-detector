@@ -7,9 +7,9 @@ from time import time
 from typing import Callable, Literal, Optional, Any
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import LogLocator
+from matplotlib.ticker import MultipleLocator
 from numpy import pi, array, linspace, savetxt, loadtxt, sqrt, concatenate, diff, interp, \
-	quantile, nanmax, geomspace, percentile, inf, nan, histogram, log, isnan
+	quantile, nanmax, percentile, inf, nan, histogram, log, isnan
 from scipy import optimize
 from scipy.special import erf
 
@@ -165,7 +165,7 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 	plt.xlim(0, min(1.5*detector.upper_threshold, 18))
 	if counts["Signal"].max() < vmax/10:
 		plt.yscale("symlog", linthresh=counts["Signal"].max(), linscale=1/log(10))
-		plt.gca().yaxis.set_major_locator(MultipleLocator(5))  # TODO write my own symlog locator
+		# plt.gca().yaxis.set_major_locator(MultipleLocator(5))  # TODO write my own symlog locator
 		plt.gca().yaxis.set_major_formatter("{x:.0f}")
 	plt.ylim(0, vmax*1.05)
 	plt.legend()
@@ -499,24 +499,6 @@ def find_root(f: Callable[[float], float], bracket: tuple[float, float], x0: flo
 
 def test_plot_responses():
 	plot_responses(Detector("EJ-276D", width=2, length=10, depth=5, lower_threshold=5, upper_threshold=17), incident_energy=16.7)
-
-
-def plot_objective_space_slice(x, y, signal_sensitivities, background_sensitivities, x_label, y_label):
-	fig = plt.figure()
-	ax = fig.add_subplot()
-	vmin = quantile(background_sensitivities[background_sensitivities > 0], .1)/6
-	vmax = nanmax(background_sensitivities)
-	mesh = ax.contourf(
-		x, y, background_sensitivities.T, locator=LogLocator(),
-		levels=geomspace(vmin, vmax, 21),
-	)
-	mesh.set_edgecolor("face")
-	contours = ax.contour(x, y, signal_sensitivities.T, levels=[0.25, 0.5, 0.75, 0.875], colors="k")
-	ax.clabel(contours)
-	ax.set_xlabel(x_label)
-	ax.set_ylabel(y_label)
-	plt.colorbar(mesh, ticks=LogLocator().tick_values(vmin, vmax), extend="min").set_label("Background sensitivity")
-	fig.tight_layout()
 
 
 if __name__ == "__main__" or __name__ == "__mp_main__":

@@ -81,17 +81,18 @@ def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Seque
 		x = interp(photon_energy, dispersion_curve[:, 0], dispersion_curve[:, 1])
 		dispersion = interp(photon_energy, dispersion_curve[:, 0], gradient(dispersion_curve[:, 1], dispersion_curve[:, 0]))
 		beam = Beam(particle="electron", energy=photon_energy - 0.26, shape="circular", x=x, diameter=0.3*dispersion)
-		entries.append(simulate("EJ-276D", solids, beam, num_particles=num_particles, full_output=True))
+		result = simulate("EJ-276D", solids, beam, num_particles=num_particles, full_output=True)
+		entries.append(result.AsNumpy(["EventID", "TrackID", "x_incident", "channel", "E_deposited"]))
 
 	# collect the results into a list of vectors representing each particle's response
 	incident_xs = empty(num_particles*len(photon_energies))
 	responses = zeros((num_particles*len(photon_energies), len(boxen)))
 	for i in range(num_particles):
 		for j, photon_energy in enumerate(photon_energies):
-			incident_xs[i*len(photon_energies) + j] = entries[j][(entries[j]["EventID"] == i) & (entries[j]["TrackID"] == 1)]["x_incident"][0]
-			for entry in entries[j][entries[j]["EventID"] == i]:
-				if entry["EventID"] == i:
-					responses[i*len(photon_energies) + j, int(entry["detector"])] += entry["E_depositedMeV"]
+			incident_xs[i*len(photon_energies) + j] = entries[j]["x_incident"][(entries[j]["EventID"] == i) & (entries[j]["TrackID"] == 1)][0]
+			for k in range(len(entries[j]["EventID"])):
+				if entries[j]["EventID"][k] == i:
+					responses[i*len(photon_energies) + j, int(entries[j]["channel"][k])] += entries[j]["E_deposited"][k]
 
 	# normalize the response by scintillator volume
 	for k, (left, top, right, bottom) in enumerate(boxen):

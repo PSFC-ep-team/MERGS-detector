@@ -31,7 +31,7 @@ A few directories are automaticly generated sometimes.  Specificly:
 ## Dependencies
 
 The only dependency is Grasshopper.
-Install my special version from [github.com/jkunimune/grasshopper](https://github.com/jkunimune/grasshopper), build and install it, and put the `grasshopper` executable on your path.
+Download my special version from [github.com/jkunimune/grasshopper](https://github.com/jkunimune/grasshopper), build and install it, and put the `grasshopper` executable on your path.
 
 ## Installation
 
@@ -59,9 +59,10 @@ First, you create a "build" directory in which you'll dump all of the trash that
 mkdir program-build
 ```
 Then you run CMake to configure the source code into the build directory, and pass most of your compilation options using the `-D` flag.
+I don't know what "D" stands for so stop asking.
 One of the more important compilation options is `CMAKE_INSTALL_PREFIX` which is the folder where you want to put the built binaries and libraries.
 If you leave it blank it'll put them somewhere high up in your file system where they're hidden away and presumably on your paths,
-but then you'll need to use `sudo` when you install.  If you don't have super-user rights, you'll have to specify a directory to which you have write access.
+but then you'll need to use `sudo` when you install.  If you don't have super-user rights, you'll have to specify a different directory to which you have write access.
 The locations of dependencies are also often compilation options.
 ```bash
 cd program-build
@@ -79,6 +80,11 @@ make install
 If either of the Make steps gets interrupted or you make a mistake and have to start over, make sure to call Make in "clean" mode to make it overwrite its last attempt rather than trying and invariably failing to reuse it.
 ```bash
 make clean
+```
+
+You also have to manually clean up after CMake by deleting the build directory.  It's not strictly necessary since unlike Make, CMake is actually willing to overwrite things, but it saves disk space.
+```bash
+rm --recursive --force program-build
 ```
 
 ### Installing Xerces
@@ -100,6 +106,27 @@ export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:~/xerces-install/lib64
 ```
 Note that sometimes the library subdirectory is `lib/` and sometimes it's `lib64/`.
 I don't know what determines when it's which; you just have to look inside the installation and check the name of the folder that contains the shared object files.
+
+### Installing ROOT
+
+Next you need to install ROOT, a memory-efficient file format for large data files that Grasshopper uses.
+You can theoretically install Grasshopper without ROOT, but you have to manually edit the `CMakeLists.txt` file, and the text output files can get pretty unweildy even for relatively modest simulations so I'll assume that you want ROOT.
+Luckily, they serve precompiled binaries that you can just download from the ROOT website.
+
+You do have to add the binaries to your path every time you use ROOT.
+It ships with a script to do this automatically, so I recommend adding it to your `~/.bashrc`.
+
+```bash
+echo 'source ~/root/bin/thisroot.sh' >> ~/.bashrc
+```
+
+For some reason, even though it's literally just a file format, ROOT has a _ton_ of dependencies.
+The ROOT website is supposed to tell you what those dependencies _are_, but instead the dependency page is a 404 error,
+so you have to use the Wayback machine to see them.
+Thankfully, all of the dependencies are on apt, so on Ubuntu and Debian you can install them like so:
+```bash
+sudo apt install binutils cmake dpkg-dev g++ gcc libssl-dev git libx11-dev libxext-dev libxft-dev libxpm-dev python3 libtbb-dev libvdt-dev libgif-dev
+```
 
 ### Installing Geant4
 
@@ -131,10 +158,11 @@ I don't know what determines when it's which; you just have to look inside the i
 
 Finally, Grasshopper.  Download the source, then configure it with CMake, then build it with Make, then install it with Make.
 The relevant CMake options are:
-* `Geant4_DIR` which should point to the `lib64/cmake/Geant4/` subfolder of the Geant4 installation, if Geant4 wasn't installed in the default place
 * `XercesC_LIBRARY` which should point to the installed Xerces shared object file, if Xerces wasn't installed in the default place
 * `XercesC_INCLUDE_DIR` which should point to the `include/` subfolder of the Xerces installation, if Xerces wasn't installed in the default place
 * `XercesC_VERSION` which should be set to the version of Xerces you installed, if Xerces wasn't installed in the default place
+* `ROOT_DIR` which should point to the `cmake` subfolder of the ROOT installation
+* `Geant4_DIR` which should point to the `lib/cmake/Geant4/` subfolder of the Geant4 installation if Geant4 wasn't installed in the default place.
 
 Areg says you also need to pass a `-jN` flag to Make to specify how many cores it can use, but you don't need to do that as long as you're either in a partition or on a personal device.
 Just let it infer the number of cores you have (this is one of the few actually good defaults).
@@ -142,7 +170,7 @@ Just let it infer the number of cores you have (this is one of the few actually 
 ```bash
 mkdir ~/grasshopper-build
 cd ~/grasshopper-build
-cmake -D Geant4_DIR=~/geant4-install/lib64/cmake/Geant4 -D XercesC_LIBRARY=~/xerces-install/lib64/libxerces-c.so -D XercesC_INCLUDE_DIR=~/xerces-install/include -D XercesC_VERSION=3.3 -D CMAKE_INSTALL_PREFIX=~/grasshopper-install ~/grasshopper-src
+cmake -D XercesC_LIBRARY=~/xerces-install/lib64/libxerces-c.so -D XercesC_INCLUDE_DIR=~/xerces-install/include -D XercesC_VERSION=3.3 -D ROOT_DIR=~/root/cmake -D Geant4_DIR=~/geant4-install/lib64/cmake/Geant4 -D CMAKE_INSTALL_PREFIX=~/grasshopper-install ~/grasshopper-src
 make
 make install
 ```
@@ -153,3 +181,9 @@ export PATH=$PATH:~/grasshopper-install/bin
 ```
 
 Once this is done, you can remove all of the build directories, plus all of the source codes if you don't plan to make changes.
+
+To test if it's installed correctly, simply call Grasshopper with no inputs.
+If it yells at you for not passing inputs, it's working correctly.
+```bash
+grasshopper
+```

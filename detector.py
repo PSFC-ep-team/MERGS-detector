@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 
-from numpy import inf, array, isclose, histogram, linspace, empty_like, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
+from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
 
-from data import MATERIAL_DATA
+from data import MATERIAL_DATA, PARTICLE_NAMES
 from simulation import Beam, simulate, Solid, Spectrum
 
 
@@ -110,24 +111,26 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 		full_output=True)
 
 	# discard useless rows
-	entries = entries[entries["E_depositedMeV"] > 0]
+	entries = entries.Filter("E_deposited > 0")
 
 	# sort particles by detector
 	responses = []
-	present_particles = list(set(entries["ParticleName"]))
 	for detector_index in range(3):
-		local_entries = entries[entries["detector"] == detector_index]
-		entry_light_yield = empty_like(local_entries["E_depositedMeV"])
-		for particle in present_particles:
-			this_particle = local_entries["ParticleName"] == particle  # do the light yield curve for each particle species
-			entry_light_yield[this_particle] = calculate_light_yield(local_entries["E_depositedMeV"][this_particle], particle, detector.material_name)
-		local_entries = local_entries[entry_light_yield > 0]  # ignore any with 0 light yield
-		entry_light_yield = entry_light_yield[entry_light_yield > 0]
-		interacting_events = local_entries["EventID"][diff(concatenate([[-1], local_entries["EventID"]])) > 0]
+		local_entries = entries.Filter(f"channel == {detector_index}")
+		local_particle_ids = local_entries.AsNumpy(["ParticleID"])["ParticleID"]
+		local_light_yield = empty(local_entries.Count().GetValue())
+		for particle_id in unique(local_particle_ids):
+			relevant_entries = local_entries.Filter(f"ParticleID == {particle_id}")  # do the light yield curve for each particle species
+			local_light_yield[local_particle_ids == particle_id] = calculate_light_yield(
+				relevant_entries.AsNumpy(["E_deposited"])["E_deposited"],
+				PARTICLE_NAMES[particle_id],
+				detector.material_name)
+		local_event_ids = local_entries.AsNumpy(["EventID"])["EventID"]
 		light_yield = histogram(
-			local_entries["EventID"],
-			weights=entry_light_yield,
-			bins=concatenate([interacting_events, [inf]]))[0]
+			local_event_ids,
+			weights=local_light_yield,
+			bins=concatenate([unique(local_event_ids), [inf]]))[0]
+		light_yield = light_yield[light_yield > 0]
 		responses.append(light_yield)
 
 	return responses[1], concatenate([responses[0], responses[2]])  # combine the two adjacent detectors when you return
@@ -141,12 +144,12 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	:param material: the medium in which energy is being deposited
 	:return: the amount of light produced (MeVee)
 	"""
-	if particle == "e-":
+	if particle == "electron":
 		# by definition
 		return deposited_energy
-	elif particle == "e+":
+	elif particle == "antielectron":
 		# assume positrons behave the same as electrons?
-		return calculate_light_yield(deposited_energy, "e-", material)
+		return calculate_light_yield(deposited_energy, "electron", material)
 	elif material == "silicon":
 		# not a scintillator; based on released charge carriers
 		return deposited_energy
@@ -158,9 +161,14 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	elif material == "EJ-276D":
 		# assume EJ-276D is similar to EJ-301
 		return calculate_light_yield(deposited_energy, particle, "EJ-301")
-	elif material == "EJ-301" and particle in ["proton", "carbon", "alpha"]:
+	elif material == "EJ-301" and particle in ["proton", "alpha"]:
 		# Verbinski et al, Nucl Inst Method 65 (1968), p 8--25
-		return interp(deposited_energy, VERBINSKI_DATA["energy"], VERBINSKI_DATA[particle])*(2*1.28**2/(2*1.28 + 0.510999))
+		Na22_edge = 2*1.28**2/(2*1.28 + 0.510999)
+		return interp(deposited_energy, VERBINSKI_DATA["energy"], VERBINSKI_DATA[particle])*Na22_edge
+	elif material == "EJ-301" and re.fullmatch(r"C[0-9]+\**", particle):
+		# Verbinski et al, Nucl Inst Method 65 (1968), p 8--25
+		Na22_edge = 2*1.28**2/(2*1.28 + 0.510999)
+		return interp(deposited_energy, VERBINSKI_DATA["energy"], VERBINSKI_DATA["carbon"])*Na22_edge
 	elif material == "EJ-301" and particle == "deuteron":
 		# Di Fulvio et al (2016)
 		deposited_energy = 9/8*deposited_energy
@@ -177,7 +185,7 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	elif np.all(deposited_energy <= 0.05):
 		# negligible
 		return zeros_like(deposited_energy)
-	elif particle[-1] == "9" or particle[-2] in "0123456789":
+	elif re.fullmatch(r"[A-Z][a-z]?9\**", particle) or re.fullmatch(r"[A-Z][a-z]?[1-9][0-9]+\**", particle):
 		# heavy ions (which I'm defining as 9 or heavier) are negligible per John Ball
 		return zeros_like(deposited_energy)
 	elif particle in ["neutron", "gamma"]:
@@ -236,8 +244,8 @@ def test_light_yield():
 	plt.figure(figsize=(4, 3))
 	plt.plot(energy, calculate_light_yield(energy, "proton", "EJ-301"), label="Protons")
 	plt.plot(energy, calculate_light_yield(energy, "alpha", "EJ-301"), label="Alphas")
-	plt.plot(energy, calculate_light_yield(energy, "carbon", "EJ-301"), label="Carbons")
-	plt.plot(energy, calculate_light_yield(energy, "e-", "EJ-301"), "k--", label="Electrons")
+	plt.plot(energy, calculate_light_yield(energy, "C12", "EJ-301"), label="Carbons")
+	plt.plot(energy, calculate_light_yield(energy, "electron", "EJ-301"), "k--", label="Electrons")
 	plt.legend()
 	plt.xlabel("Energy (MeV)")
 	plt.ylabel("Light output (MeVee)")

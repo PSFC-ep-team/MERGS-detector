@@ -29,14 +29,14 @@ def scan():
 					signal_to_background[i, j] = nan
 
 				else:
-					deposited_energy = simulate(
+					result = simulate(
 						"EJ-276D",
 						[Solid("box", x=width, y=length, z=depth)],
 						Beam("electron", 16.7, shape="rectangular", width=width, height=10),
 						num_particles=num_particles,
-					)["E_depositedMeV"]
-					full_deposition[i, j] = count_nonzero(deposited_energy >= 16.69)/num_particles
-					spectroscopic_quality[i, j] = count_nonzero(deposited_energy > 16.2)/num_particles
+					)
+					full_deposition[i, j] = result.Filter("E_deposited >= 16.69").Count().GetValue()/num_particles
+					spectroscopic_quality[i, j] = result.Filter("E_deposited >= 16.2").Count().GetValue()/num_particles
 
 					signal_to_background[i, j] = .50/calculate_background_sensitivity(
 						"EJ-276D", width, length, depth,

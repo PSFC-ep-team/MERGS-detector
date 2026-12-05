@@ -30,7 +30,7 @@ entries = simulate(
 	num_particles=NUM_PARTICLES, debug_mode=True,
 )
 plt.figure()
-counts, _, _ = plt.hist(entries["E_depositedMeV"], bins=energy_bins)
+counts, _, _ = plt.hist(entries.AsNumpy(["E_deposited"])["E_deposited"], bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.ylim(0, min(counts.max()*1.05, partition(counts, -2)[-2]*1.5))
 plt.xlabel("Energy deposited (MeV)")
@@ -51,8 +51,8 @@ entries = simulate(
 )
 plt.figure()
 for detector in range(3):
-	here = entries["detector"] == detector
-	plt.hist(entries[here]["E_depositedMeV"], bins=energy_bins)
+	entries_here = entries.Filter(f"channel == {detector}")
+	plt.hist(entries_here.AsNumpy(["E_deposited"])["E_deposited"], bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.xlabel("Energy deposited (MeV)")
 plt.title("Adjacent EJ-276Ds")
@@ -71,8 +71,8 @@ entries = simulate(
 )
 plt.figure()
 for detector in range(3):
-	here = entries["detector"] == detector
-	plt.hist(entries[here]["E_depositedMeV"], bins=energy_bins)
+	entries_here = entries.Filter(f"channel == {detector}")
+	plt.hist(entries_here.AsNumpy(["E_deposited"])["E_deposited"], bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.xlabel("Energy deposited (MeV)")
 plt.title("Stacked EJ-276Ds")
@@ -99,7 +99,10 @@ entries = simulate(
 	num_particles=NUM_PARTICLES, debug_mode=True,
 )
 plt.figure()
-response = histogram(entries["EventID"], weights=entries["E_depositedMeV"], bins=arange(-1/2, NUM_PARTICLES))[0]
+response = histogram(
+	entries.AsNumpy(["EventID"])["EventID"],
+	weights=entries.AsNumpy(["E_deposited"])["E_deposited"],
+	bins=arange(-1/2, NUM_PARTICLES))[0]
 counts, _, _ = plt.hist(response, bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.ylim(0, min(counts.max()*1.05, partition(counts, -2)[-2]*1.5))
@@ -127,8 +130,11 @@ entries = simulate(
 )
 plt.figure()
 for detector_group in [(0, n_width*n_depth), (n_width*n_depth, 2*n_width*n_depth)]:
-	here = (entries["detector"] >= detector_group[0]) & (entries["detector"] < detector_group[1])
-	response = histogram(entries[here]["EventID"], weights=entries[here]["E_depositedMeV"], bins=arange(-1/2, NUM_PARTICLES))[0]
+	entries_here = entries.Filter(f"channel >= {detector_group[0]}").Filter(f"channel < {detector_group[1]}")
+	response = histogram(
+		entries_here.AsNumpy(["EventID"])["EventID"],
+		weights=entries_here.AsNumpy(["E_deposited"])["E_deposited"],
+		bins=arange(-1/2, NUM_PARTICLES))[0]
 	plt.hist(response, bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.xlabel("Energy deposited (MeV)")
@@ -154,8 +160,11 @@ entries = simulate(
 )
 plt.figure()
 for detector_group in [(0, n_width*n_depth), (n_width*n_depth, 2*n_width*n_depth)]:
-	here = (entries["detector"] >= detector_group[0]) & (entries["detector"] < detector_group[1])
-	response = histogram(entries[here]["EventID"], weights=entries[here]["E_depositedMeV"], bins=arange(-1/2, NUM_PARTICLES))[0]
+	entries_here = entries.Filter(f"channel >= {detector_group[0]}").Filter(f"channel < {detector_group[1]}")
+	response = histogram(
+		entries_here.AsNumpy(["EventID"])["EventID"],
+		weights=entries_here.AsNumpy(["E_deposited"])["E_deposited"],
+		bins=arange(-1/2, NUM_PARTICLES))[0]
 	plt.hist(response, bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.xlabel("Energy deposited (MeV)")
@@ -174,14 +183,14 @@ entries = simulate(
 	num_particles=NUM_PARTICLES, debug_mode=True,
 )
 plt.figure()
-counts, _, _ = plt.hist(entries["E_depositedMeV"], bins=energy_bins)
+counts, _, _ = plt.hist(entries.AsNumpy(["E_deposited"])["E_deposited"], bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.ylim(0, min(counts.max()*1.05, partition(counts, -2)[-2]*1.5))
 plt.xlabel("Energy deposited (MeV)")
 plt.title("Single encased LaBr₃ cylinder")
 plt.tight_layout()
 plt.savefig("figures/experiment_LaBr.pdf")
-print(f"{entries["E_depositedMeV"].size/NUM_PARTICLES:.1%} of the electrons reach the crystal")
+print(f"{entries.Count().GetValue()/NUM_PARTICLES:.1%} of the electrons reach the crystal")
 
 # silicon strip detector
 entries = simulate(
@@ -191,7 +200,7 @@ entries = simulate(
 	num_particles=NUM_PARTICLES, debug_mode=True,
 )
 plt.figure()
-counts, _, _ = plt.hist(entries["E_depositedMeV"], bins=energy_bins)
+counts, _, _ = plt.hist(entries.AsNumpy(["E_deposited"])["E_deposited"], bins=energy_bins)
 plt.xlim(0, energy_bins[-1])
 plt.ylim(0, min(counts.max()*1.05, partition(counts, -2)[-2]*1.5))
 plt.xlabel("Energy deposited (MeV)")

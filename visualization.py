@@ -19,7 +19,9 @@ def plot_moliere_radius(material: str, beam: Beam, num_particles=10000) -> float
 		cylinders.append(Solid("tube", z=20, deltaphi=2*pi, rmin=radius_bins[i - 1], rmax=radius_bins[i]))
 	entries = simulate(material, cylinders, beam, num_particles)
 	deposition = histogram(
-		entries["detector"], weights=entries["E_depositedMeV"], bins=arange(-1/2, len(cylinders)))[0]
+		entries.AsNumpy(["channel"])["channel"],
+		weights=entries.AsNumpy(["E_deposited"])["E_deposited"],
+		bins=arange(-1/2, len(cylinders)))[0]
 	total_deposition = sum(deposition)
 	cumulative_deposition = cumulative_sum(deposition, include_initial=True)
 	moliere_radius = interp(0.9*total_deposition, cumulative_deposition, radius_bins)
@@ -69,7 +71,11 @@ def plot_heatmap(detector: Detector, beam: Beam, num_particles=10000) -> None:
 
 	entries = simulate(detector.material_name, grid, beam, num_particles=num_particles)
 	deposition = reshape(
-		histogram(entries["detector"], weights=entries["E_depositedMeV"], bins=arange(len(grid) + 1))[0],
+		histogram(
+			entries.AsNumpy(["channel"])["channel"],
+			weights=entries.AsNumpy(["E_deposited"])["E_deposited"],
+			bins=arange(len(grid) + 1),
+		)[0],
 		shape=(x_positions.size, z_positions.size))/num_particles/(x_sizes[0]*z_sizes[0])
 
 	os.makedirs("figures", exist_ok=True)

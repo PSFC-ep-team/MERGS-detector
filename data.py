@@ -1,3 +1,36 @@
+ELEMENT_NAMES = [
+	"H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar", "K", "Ca",
+	"Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",
+	"Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce",
+	"Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir",
+	"Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm",
+	"Bk", "Cf", "Es"
+]
+
+def infer_nucleus_name(key: int) -> str:
+	if key//10000000 == 100:
+		return f"{ELEMENT_NAMES[key//10000%1000]}{key//10%1000}{'*'*key%10}"
+	else:
+		raise ValueError(f"I don't think {key} is a nucleus")
+
+PARTICLE_NAMES = {
+	11: "electron",
+	22: "gamma",
+	2112: "neutron",
+	2212: "proton",
+	1000010020: "deuteron",
+	1000010030: "triton",
+	1000020040: "alpha",
+}
+for Z in range(len(ELEMENT_NAMES)):
+	for A in range(400):
+		for I in range(10):
+			key = 1000000000 + Z*10000 + A*10 + I
+			if key not in PARTICLE_NAMES:
+				PARTICLE_NAMES[key] = f"{ELEMENT_NAMES[Z]}{A}{'*'*I}"
+for key, name in list(PARTICLE_NAMES.items()):
+	PARTICLE_NAMES[-key] = "anti" + name
+
 MATERIAL_DATA = {
 	"LaBr3": {
 		"density": 5.06,
