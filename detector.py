@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
 
-from data import MATERIAL_DATA, PARTICLE_NAMES
+from data import MATERIAL_DATA, PARTICLE_NAMES, ELEMENT_NAMES
 from simulation import Beam, simulate, Solid, Spectrum
 
 
@@ -185,9 +185,12 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	elif np.all(deposited_energy <= 0.05):
 		# negligible
 		return zeros_like(deposited_energy)
-	elif re.fullmatch(r"[A-Z][a-z]?9\**", particle) or re.fullmatch(r"[A-Z][a-z]?[1-9][0-9]+\**", particle):
-		# heavy ions (which I'm defining as 9 or heavier) are negligible per John Ball
-		return zeros_like(deposited_energy)
+	elif re.fullmatch(r"[A-Z][a-z]?[0-9]+\**", particle):
+		# other ions can be guestimated by this Bethe-Bloch-inspired formula
+		a_str, z_str = re.fullmatch(r"([A-Z][a-z]?)([0-9]+)\**", particle).groups()
+		A = ELEMENT_NAMES.index(a_str)
+		Z = int(z_str)
+		return calculate_light_yield(deposited_energy*16/(A*Z**2), "alpha", material)
 	elif particle in ["neutron", "gamma"]:
 		# sometimes neutrons and photons deposit energy thru absorption and photoionization, in which case the energy is probably actually in a low-energy heavy ion so probably doesn't generate light, right?
 		return zeros_like(deposited_energy)
