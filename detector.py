@@ -95,12 +95,15 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 	""" run a simulation for this detector and extract the total light output from each interacting particle in both this and adjacent detectors """
 	solids = []
 	# instantiate three adjacent detectors
-	for x in [-detector.width - detector.separation, 0, detector.width + detector.separation]:
-		solids.append(Solid("box", x_position=x, x=detector.width, y=detector.length, z=detector.depth))
-	# instantiate some thin foil between them
+	for x in [-detector.width, 0, detector.width]:
+		solids.append(Solid("box", x_position=x, x=detector.width - detector.separation, y=detector.length, z=detector.depth))
+	# instantiate some thin foil around them
 	if detector.separation != 0:
-		for x in [-detector.width/2 - detector.separation/2, detector.width/2 + detector.separation/2]:
+		for x in [-3*detector.width/2, -detector.width/2, detector.width/2, 3*detector.width/2]:
 			solids.append(Solid("box", x_position=x, x=detector.separation, y=detector.length, z=detector.depth, material="aluminum"))
+		for y in [-detector.length/2 - detector.separation/2, detector.length/2 + detector.separation/2]:
+			solids.append(Solid("box", y_position=y, x=3*detector.width + detector.separation, y=detector.separation, z=detector.depth, material="aluminum"))
+		solids.append(Solid("box", z_position=detector.depth/2 + detector.separation/2, x=3*detector.width + detector.separation, y=detector.length + 2*detector.separation, z=detector.separation, material="aluminum"))
 
 	# run the simulation
 	entries = simulate(
@@ -203,7 +206,7 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 
 
 class Detector:
-	def __init__(self, material: str, width: float, length: float, depth: float, separation=0, lower_threshold=0., upper_threshold=inf):
+	def __init__(self, material: str, width: float, length: float, depth: float, separation=0.02, lower_threshold=0., upper_threshold=inf):
 		"""
 		a single channel of an electron detector
 		:param material: the name of the detection material
