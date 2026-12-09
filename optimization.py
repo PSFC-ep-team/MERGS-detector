@@ -8,12 +8,12 @@ from typing import Callable, Literal, Optional, Any
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
-from numpy import pi, array, linspace, savetxt, loadtxt, sqrt, concatenate, diff, interp, \
+from numpy import array, linspace, savetxt, loadtxt, sqrt, concatenate, diff, interp, \
 	quantile, nanmax, percentile, inf, nan, histogram, log, isnan
 from scipy import optimize
 from scipy.special import erf
 
-from data import MATERIAL_DATA
+from data import MATERIAL_DATA, ELEMENT_MASSES
 from detector import calculate_sensitivity, Detector, calculate_response
 from simulation import Beam, Spectrum
 
@@ -123,23 +123,34 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 def plot_responses(detector: Detector, incident_energy: float, num_background_particles=5_000_000, filename: Optional[str] = None):
 	""" plot the response of a given detector design to all three kinds of radiation """
 	num_electrons, num_neutrons, num_photons = 1_000_000, num_background_particles, num_background_particles
+
 	electron_beam = Beam("electron", tight_spectrum(incident_energy), width=detector.width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
 	electron_response, crosstalk_response = calculate_response(detector, electron_beam, num_particles=num_electrons)
 	electron_weight = ELECTRON_RATE/num_electrons
+
 	neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, width=3*detector.width, height=detector.length, shape="rectangular")
 	neutron_response, _ = calculate_response(detector, neutron_beam, num_particles=num_neutrons)
 	neutron_weight = NEUTRON_FLUX_RATE*3*detector.width*detector.length/num_neutrons
+
 	photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, width=3*detector.width, height=detector.length, shape="rectangular")
 	photon_response, _ = calculate_response(detector, photon_beam, num_particles=num_photons)
 	photon_weight = PHOTON_FLUX_RATE*3*detector.width*detector.length/num_photons
 
-	energy_bins = linspace(0.05, min(17.05, 1.5*detector.upper_threshold), 86)
+	material_data = MATERIAL_DATA[detector.material_name]
+	molar_background_rate = material_data["background"]  # Bq/molecule
+	molar_mass = sum(ELEMENT_MASSES[symbol]*abundance for symbol, abundance in material_data["elements"].items())  # Da/molecule
+	mass = detector.width*detector.length*detector.depth*material_data["density"]  # g
+	intrinsic_weight = mass/(molar_mass*1.661e-24)*molar_background_rate  # Bq
+	intrinsic_response = array([0.1])
+
+	energy_bins = linspace(0.01, min(17.01, 1.5*detector.upper_threshold), 86)
 	plt.figure(figsize=(4.0, 2.5))
 	# plot the histograms
 	counts = {}
 	particles = [
-		(electron_response, electron_weight, "tab:orange", "Signal"),
-		(crosstalk_response, electron_weight, "tab:red", "Cross-talk"),
+		(intrinsic_response, intrinsic_weight, "tab:red", "Intrinsic"),
+		(electron_response, electron_weight, "tab:blue", "Signal"),
+		(crosstalk_response, electron_weight, "tab:cyan", "Cross-talk"),
 		(photon_response, photon_weight, "tab:green", "Photons"),
 		(neutron_response, neutron_weight, "tab:gray", "Neutrons"),
 	]
@@ -167,7 +178,6 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 		# plt.gca().yaxis.set_major_locator(MultipleLocator(5))  # TODO write my own symlog locator
 		plt.gca().yaxis.set_major_formatter("{x:.0f}")
 	plt.ylim(0, vmax*1.05)
-	plt.legend()
 	plt.xlabel("Deposited energy (MeV)")
 	plt.ylabel("Counts (MeV⁻¹·s⁻¹)")
 	plt.tight_layout()
@@ -410,7 +420,7 @@ def calculate_thresholds(
 
 def calculate_background_sensitivity(
 		material: str, width: float, length: float, depth: float, lower_percentile: float, upper_percentile: float, incident_energy: float,
-		include_neutrons=True, include_photons=True, include_crosstalk=True,
+		include_neutrons=True, include_photons=True, include_crosstalk=True, include_intrinsic=False,
 		use_percentiles=True, num_electrons=1_000_000, num_background_particles=2_000_000,
 ) -> float:
 	"""
@@ -445,6 +455,12 @@ def calculate_background_sensitivity(
 		photon_sensitivity, photon_sensitivity_unc, _, _ = calculate_sensitivity(detector, photon_beam, num_particles=num_background_particles, use_cache=True)
 		total_detection_rate += PHOTON_FLUX_RATE*3*width*length*photon_sensitivity
 		total_detection_rate_var += (PHOTON_FLUX_RATE*3*width*length*photon_sensitivity_unc)**2
+	if include_intrinsic:
+		if lower_threshold <= 0:
+			molar_background_rate = MATERIAL_DATA[material]["background"]  # Bq/molecule
+			molar_mass = sum(ELEMENT_MASSES[symbol]*abundance for symbol, abundance in MATERIAL_DATA[material]["elements"].items())  # Da/molecule
+			mass = width*length*depth*MATERIAL_DATA[material]["density"]  # g
+			total_detection_rate += mass/(molar_mass*1.661e-24)*molar_background_rate  # Bq
 
 	total_detection_rate_unc = sqrt(total_detection_rate_var)
 	if total_detection_rate_unc > max(.10*total_detection_rate, .10*ELECTRON_RATE):

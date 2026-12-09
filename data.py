@@ -74,36 +74,40 @@ PARTICLE_DATA = {
 
 MATERIAL_DATA = {
 	"NaI": {
-		"density": 3.67,
-		"efficiency": 38_000,
+		"density": 3.67,  # g/cm³
+		"efficiency": 38_000,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 0,  # Bq/molecule
 		"elements": {
 			"Na": 1,
 			"I": 1,
 		}
 	},
 	"LaBr3": {
-		"density": 5.06,
-		"efficiency": 63_000.,
+		"density": 5.06,  # g/cm³
+		"efficiency": 63_000.,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 1*.00089/(1.03e11*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"La": 1,
 			"Br": 3,
 		},
 	},
 	"LaCl3": {
-		"density": 3.84,
-		"efficiency": 49_000.,
+		"density": 3.84,  # g/cm³
+		"efficiency": 49_000.,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 1*.00089/(1.03e11*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"La": 1,
 			"Cl": 3,
 		},
 	},
 	"BGO": {
-		"density": 7.13,
-		"efficiency": 9_000,
+		"density": 7.13,  # g/cm³
+		"efficiency": 9_000,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 18*.02599/(3.701e10*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"Bi": 4,
 			"Ge": 3,
@@ -111,9 +115,10 @@ MATERIAL_DATA = {
 		}
 	},
 	"LYSO": {
-		"density": 7.1,
-		"efficiency": 33_200.,
+		"density": 7.1,  # g/cm³
+		"efficiency": 33_200.,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 18*.02599/(3.701e10*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"Lu": 18,
 			"Y": 2,
@@ -122,50 +127,55 @@ MATERIAL_DATA = {
 		},
 	},
 	"EJ-276D": {
-		"density": 1.099,
-		"efficiency": 8_600.,
+		"density": 1.099,  # g/cm³
+		"efficiency": 8_600.,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 4944*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"C": 4944,
 			"H": 4647,
 		},
 	},
 	"EJ-100": {
-		"density": 1.03,
-		"efficiency": 10_000.,
+		"density": 1.03,  # g/cm³
+		"efficiency": 10_000.,  # photons/MeVee
 		"information_carrier": "photon",
+		"background": 468*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"C": 468,
 			"H": 516,
 		},
 	},
 	"quartz": {
-		"density": 2.65,
+		"density": 2.65,  # g/cm³
 		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
 		"information_carrier": "photon",
+		"background": 0,
 		"elements": {
 			"Si": 1,
 			"O": 2,
 		},
 	},
 	"aluminum": {
-		"density": 2.699,
+		"density": 2.699,  # g/cm³
 		"elements": {
 			"Al": 1,
 		},
 	},
 	"silicon": {
-		"density": 2.329,
+		"density": 2.329,  # g/cm³
 		"efficiency": 276_000.,  # based on the work function of silicon
 		"information_carrier": "electron/hole",
+		"background": 0,
 		"elements": {
 			"Si": 1,
 		},
 	},
 	"PMMA": {
-		"density": 1.18,
+		"density": 1.18,  # g/cm³
 		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
 		"information_carrier": "photon",
+		"background": 5*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
 		"elements": {
 			"C": 5,
 			"H": 8,
