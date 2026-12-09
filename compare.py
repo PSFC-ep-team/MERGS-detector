@@ -21,7 +21,7 @@ spectrum = spectrum_0 + spectrum_1
 def compare():
 	os.makedirs("figures", exist_ok=True)
 
-	materials = ["EJ-276D", "LaBr3", "BGO", "quartz"]
+	materials = ["EJ-276D", "LaBr3", "BGO", "quartz", "PMMA"]
 	signal_sensitivities = array([.50])
 	incident_energies = array([10., 12., 14., 16., 18.])
 

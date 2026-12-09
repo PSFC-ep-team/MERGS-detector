@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 import re
 
-from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, full, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
+from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, genfromtxt, exp, sqrt, concatenate, \
+	quantile, unique, interp, diff
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
@@ -279,26 +280,37 @@ if __name__ == "__main__":
 
 	os.makedirs("figures", exist_ok=True)
 
-	energy_bins = linspace(0, 20, 101)
+	energy_bins = linspace(0, 20, 41)
 
-	for material in ["EJ-276D", "EJ-100", "LaBr3", "LaCl3", "BGO", "NaI", "LYSO", "quartz", "PMMA", "silicon"]:
-		plt.figure()
+	for material, l_CSDA, r_Moliere in [
+		("EJ-276D", 5.0, 1.9), ("EJ-100", 5.2, 2.0),
+		("quartz", 3.1, 1.2), ("PMMA", 6.4, 1.8),
+		("silicon", 0.06, 0.1),
+		("LaBr3", 1.6, 2.3), ("LaCl3", 2.1, 2.2), ("BGO", 1.2, 2.0), ("NaI", 2.2, 2.6), ("LYSO", 1.2, 2.0),
+	]:
+		plt.figure(figsize=(4.0, 3.0))
 		for energy, particle, color in [(14.05, "neutron", "gray"), (10, "photon", "green"), (16.75, "electron", "blue")]:
-			plt.hist(
+			response = histogram(
 				calculate_response(
-					Detector(material, 5, 5, 10),
+					Detector(material, 2*r_Moliere, 2*r_Moliere, 1.5*l_CSDA),
 					Beam(particle, energy),
-					num_particles=100_000,
+					num_particles=10_000,
 				)[0],
 				bins=energy_bins,
+			)[0]/10_000
+			plt.stairs(
+				response, energy_bins,
 				color="tab:" + color,
-				alpha=0.5,
+				linewidth=1.5,
 				label=f"{energy:.1f} MeV {particle.capitalize()}s",
 			)
+		plt.grid()
 		plt.legend()
+		plt.yscale("log")
 		plt.xlabel("Pulse height (MeVee)")
-		plt.xlim(0, 20)
-		plt.ylim(0, 10_000)
+		plt.ylabel("Response (probability/bin)")
+		plt.xlim(0, 18)
+		plt.ylim(1e-3, 1)
 		plt.tight_layout()
 		plt.savefig(f"figures/response_function_of_{material}.pdf")
 
