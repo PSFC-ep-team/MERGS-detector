@@ -38,7 +38,7 @@ def plot_moliere_radius(material: str, beam: Beam, num_particles=10000) -> float
 	plt.ylabel("Deposition distribution")
 	plt.title(material)
 	plt.tight_layout()
-	plt.savefig("figures/moliere_radius.pdf")
+	plt.savefig(f"figures/moliere_radius_{material}.pdf")
 
 	return moliere_radius
 
@@ -89,8 +89,7 @@ def plot_heatmap(detector: Detector, beam: Beam, num_particles=10000) -> None:
 
 
 if __name__ == "__main__":
-	print(plot_moliere_radius("LYSO", Beam("electron", 16.7)))
-	print(plot_moliere_radius("LaBr3", Beam("electron", 16.7)))
-	print(plot_moliere_radius("EJ-276D", Beam("electron", 16.7)))
-	plot_heatmap(Detector("EJ-100", 5, 10, 8), Beam("electron", 16.7))
+	for material in ["EJ-276D", "EJ-100", "LaBr3", "LaCl3", "BGO", "NaI", "LYSO", "quartz", "PMMA", "silicon"]:
+		print(f"{material}: {plot_moliere_radius(material, Beam('electron', 16.5)):.1f} cm")
+	plot_heatmap(Detector("EJ-100", 5, 10, 8), Beam("electron", 16.5))
 	plt.show()

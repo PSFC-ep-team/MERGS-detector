@@ -7,6 +7,24 @@ ELEMENT_NAMES = [
 	"Bk", "Cf", "Es"
 ]
 
+ELEMENT_MASSES = {
+	"H": 1.008,
+	"C": 12.001,
+	"N": 14.007,
+	"O": 15.999,
+	"Na": 22.990,
+	"Cl": 35.45,
+	"Al": 26.982,
+	"Si": 28.086,
+	"Ge": 72.630,
+	"Br": 79.904,
+	"Y": 88.906,
+	"I": 126.90,
+	"La": 138.91,
+	"Lu": 174.97,
+	"Bi": 208.98,
+}
+
 def infer_nucleus_name(key: int) -> str:
 	if key//10000000 == 100:
 		return f"{ELEMENT_NAMES[key//10000%1000]}{key//10%1000}{'*'*key%10}"
@@ -31,7 +49,39 @@ for Z in range(len(ELEMENT_NAMES)):
 for key, name in list(PARTICLE_NAMES.items()):
 	PARTICLE_NAMES[-key] = "anti" + name
 
+PARTICLE_DATA = {
+	"electron": {
+		"rest_mass": 0.511,
+		"charge": -1,
+		"number": 11,
+	},
+	"proton": {
+		"rest_mass": 938.272,
+		"charge": +1,
+		"number": 2212,
+	},
+	"neutron": {
+		"rest_mass": 939.565,
+		"charge": 0,
+		"number": 2112,
+	},
+	"photon": {
+		"rest_mass": 0,
+		"charge": 0,
+		"number": 22,
+	},
+}
+
 MATERIAL_DATA = {
+	"NaI": {
+		"density": 3.67,
+		"efficiency": 38_000,
+		"information_carrier": "photon",
+		"elements": {
+			"Na": 1,
+			"I": 1,
+		}
+	},
 	"LaBr3": {
 		"density": 5.06,
 		"efficiency": 63_000.,
@@ -40,6 +90,25 @@ MATERIAL_DATA = {
 			"La": 1,
 			"Br": 3,
 		},
+	},
+	"LaCl3": {
+		"density": 3.84,
+		"efficiency": 49_000.,
+		"information_carrier": "photon",
+		"elements": {
+			"La": 1,
+			"Cl": 3,
+		},
+	},
+	"BGO": {
+		"density": 7.13,
+		"efficiency": 9_000,
+		"information_carrier": "photon",
+		"elements": {
+			"Bi": 4,
+			"Ge": 3,
+			"O": 12,
+		}
 	},
 	"LYSO": {
 		"density": 7.1,
@@ -72,7 +141,7 @@ MATERIAL_DATA = {
 	},
 	"quartz": {
 		"density": 2.65,
-		"efficiency": 100_000.,  # assuming Cherenkov photons are 10 eV
+		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
 		"information_carrier": "photon",
 		"elements": {
 			"Si": 1,
@@ -95,48 +164,12 @@ MATERIAL_DATA = {
 	},
 	"PMMA": {
 		"density": 1.18,
-		"efficiency": 100_000.,  # assuming Cherenkov photons are 10 eV
+		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
 		"information_carrier": "photon",
 		"elements": {
 			"C": 5,
 			"H": 8,
 			"O": 2,
 		},
-	},
-}
-
-ELEMENT_DATA = {
-	"H": (1, 1.008),
-	"C": (6, 12.001),
-	"N": (7, 14.007),
-	"O": (8, 15.999),
-	"Al": (13, 26.982),
-	"Si": (14, 28.086),
-	"Br": (35, 79.904),
-	"Y": (39, 88.906),
-	"La": (57, 138.91),
-	"Lu": (71, 174.97),
-}
-
-PARTICLE_DATA = {
-	"electron": {
-		"rest_mass": 0.511,
-		"charge": -1,
-		"number": 11,
-	},
-	"proton": {
-		"rest_mass": 938.272,
-		"charge": +1,
-		"number": 2212,
-	},
-	"neutron": {
-		"rest_mass": 939.565,
-		"charge": 0,
-		"number": 2112,
-	},
-	"photon": {
-		"rest_mass": 0,
-		"charge": 0,
-		"number": 22,
 	},
 }

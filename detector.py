@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
+from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, full, genfromtxt, exp, sqrt, concatenate, quantile, unique, interp, diff
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
@@ -144,17 +144,18 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	:param material: the medium in which energy is being deposited
 	:return: the amount of light produced (MeVee)
 	"""
-	if particle == "electron":
+	if material == "silicon":
+		# not a scintillator; based on released charge carriers
+		return deposited_energy
+	elif particle == "electron":
 		# by definition
 		return deposited_energy
 	elif particle == "antielectron":
 		# assume positrons behave the same as electrons?
 		return calculate_light_yield(deposited_energy, "electron", material)
-	elif material == "silicon":
-		# not a scintillator; based on released charge carriers
-		return deposited_energy
 	elif material in ["quartz", "PMMA"]:
-		raise NotImplementedError("I don't know how light yield in cherenkov detectors works")
+		# anything other than a positron or electron is too heavy to give off Cherenkov radiation
+		return 0
 	elif material == "EJ-276D" and particle == "proton":
 		# Ngo et al, Nucl Inst Method Phys Res A 1051 (2023), 168216
 		return 0.73*deposited_energy - 3.5*(1 - exp(-0.20*deposited_energy))
@@ -194,7 +195,7 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	elif particle in ["neutron", "gamma"]:
 		# sometimes neutrons and photons deposit energy thru absorption and photoionization, in which case the energy is probably actually in a low-energy heavy ion so probably doesn't generate light, right?
 		return zeros_like(deposited_energy)
-	elif material in ["LaBr3", "LYSO"] and particle == "proton":
+	elif material in ["NaI", "LaBr3", "LaCl3", "BGO", "LYSO"] and particle == "proton":
 		# no one knows??? I guess it must not be important... assuming max light yield is the most conservative
 		return deposited_energy
 	else:
@@ -217,7 +218,6 @@ class Detector:
 			raise ValueError("These thresholds don't make any logical sense.")
 		self.material_name = material
 		self.density = MATERIAL_DATA[material]["density"]  # g/cm³
-		self.elements = MATERIAL_DATA[material]["elements"]
 		self.width = width
 		self.length = length
 		self.depth = depth
@@ -271,29 +271,32 @@ def test_light_yield():
 	plt.close("all")
 
 
-def test_response_functions():
+if __name__ == "__main__":
 	import matplotlib.pyplot as plt
+
+	os.makedirs("figures", exist_ok=True)
 
 	energy_bins = linspace(0, 20, 101)
 
-	for material in ["EJ-276D", "LaBr3"]:
+	for material in ["EJ-276D", "EJ-100", "LaBr3", "LaCl3", "BGO", "NaI", "LYSO", "quartz", "PMMA", "silicon"]:
 		plt.figure()
-		for energy, particle in [(14.05, "neutron"), (16.75, "photon")]:
+		for energy, particle, color in [(14.05, "neutron", "gray"), (10, "photon", "green"), (16.75, "electron", "blue")]:
 			plt.hist(
 				calculate_response(
-					Detector(material, 5, 5, 5),
+					Detector(material, 5, 5, 10),
 					Beam(particle, energy),
 					num_particles=100_000,
 				)[0],
 				bins=energy_bins,
+				color="tab:" + color,
 				alpha=0.5,
-				label=particle.capitalize() + "s"
+				label=f"{energy:.1f} MeV {particle.capitalize()}s",
 			)
 		plt.legend()
 		plt.xlabel("Pulse height (MeVee)")
 		plt.xlim(0, 20)
-		plt.ylim(0, 4_000)
+		plt.ylim(0, 10_000)
 		plt.tight_layout()
-		plt.savefig(f"figures/test_response_function_of_{material}.pdf")
+		plt.savefig(f"figures/response_function_of_{material}.pdf")
 
 	plt.close("all")

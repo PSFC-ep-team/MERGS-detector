@@ -88,7 +88,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 		axs[1].set_ylim(0, None)
 		axs[2].grid()
 		axs[2].set_ylabel("Thresholds (MeV)")
-		axs[2].set_ylim(0, 16.7)
+		axs[2].set_ylim(0, 16.5)
 		axs[2].set_xlabel("Signal sensitivity")
 		axs[2].set_xlim(0, 1)
 		fig.tight_layout()
@@ -99,7 +99,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 		i = len(fronts[material][False])//2
 		width, length, depth, lower_threshold, upper_threshold, _, _ = fronts[material][False][i, :]
 		if not isnan(width):
-			plot_responses(Detector(material, width, length, depth, lower_threshold=lower_threshold, upper_threshold=upper_threshold), incident_energy=16.7)
+			plot_responses(Detector(material, width, length, depth, lower_threshold=lower_threshold, upper_threshold=upper_threshold), incident_energy=16.5)
 
 	# plot the background data
 	plt.figure(figsize=(4.0, 2.5))
@@ -113,7 +113,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 	plt.legend()
 	plt.ylim(0, vmax*1.1)
 	plt.ylabel("Spectrum (MeV⁻¹·cm⁻²·s⁻¹)")
-	plt.xlim(0, 16.7)
+	plt.xlim(0, 16.5)
 	plt.xlabel("Energy (MeV)")
 	plt.tight_layout()
 	plt.savefig(f"figures/background.pdf")
@@ -126,13 +126,12 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 	electron_beam = Beam("electron", tight_spectrum(incident_energy), width=detector.width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
 	electron_response, crosstalk_response = calculate_response(detector, electron_beam, num_particles=num_electrons)
 	electron_weight = ELECTRON_RATE/num_electrons
-	world_radius = sqrt((3*detector.width)**2 + detector.length**2 + detector.depth**2)/2
-	neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, distance=world_radius, shape="ambient")
+	neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, width=3*detector.width, height=detector.length, shape="rectangular")
 	neutron_response, _ = calculate_response(detector, neutron_beam, num_particles=num_neutrons)
-	neutron_weight = NEUTRON_FLUX_RATE*4*pi*world_radius**2/num_neutrons
-	photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, distance=world_radius, shape="ambient")
+	neutron_weight = NEUTRON_FLUX_RATE*3*detector.width*detector.length/num_neutrons
+	photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, width=3*detector.width, height=detector.length, shape="rectangular")
 	photon_response, _ = calculate_response(detector, photon_beam, num_particles=num_photons)
-	photon_weight = PHOTON_FLUX_RATE*4*pi*world_radius**2/num_photons
+	photon_weight = PHOTON_FLUX_RATE*3*detector.width*detector.length/num_photons
 
 	energy_bins = linspace(0.05, min(17.05, 1.5*detector.upper_threshold), 86)
 	plt.figure(figsize=(4.0, 2.5))
@@ -199,7 +198,7 @@ def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> l
 		for sensitivity in signal_sensitivities:
 			results.append(executor.submit(
 				optimize_detector,
-				material, sensitivity, 1/3 if spectrometric else 0, optimistic, "any", 16.7,
+				material, sensitivity, 1/3 if spectrometric else 0, optimistic, "any", 16.5,
 			))
 		designs = []
 		for result in results:
@@ -352,7 +351,8 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 
 
 def calculate_thresholds(
-		material: str, width: float, length: float, depth: float, incident_energy: float, *percentile_values: float,
+		material: str, width: float, length: float, depth: float, incident_energy: float,
+		*percentile_values: float, num_particles=1_000_000,
 ) -> tuple[float, ...]:
 	"""
 	the thresholds that achieve the given percentiles
@@ -383,7 +383,7 @@ def calculate_thresholds(
 	detector = Detector(
 		material=material, width=width, length=length, depth=depth)
 	beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
-	energies, _ = calculate_response(detector, beam, num_particles=1_000_000)
+	energies, _ = calculate_response(detector, beam, num_particles=num_particles)
 	efficiency = MATERIAL_DATA[material]["efficiency"]
 
 	def fraction_below(threshold):
@@ -411,7 +411,7 @@ def calculate_thresholds(
 def calculate_background_sensitivity(
 		material: str, width: float, length: float, depth: float, lower_percentile: float, upper_percentile: float, incident_energy: float,
 		include_neutrons=True, include_photons=True, include_crosstalk=True,
-		use_percentiles=True, num_background_particles=5_000_000,
+		use_percentiles=True, num_electrons=1_000_000, num_background_particles=2_000_000,
 ) -> float:
 	"""
 	the background sensitivity of this detector assuming ambient neutrons and photons with a 1/E² spectrum,
@@ -420,30 +420,31 @@ def calculate_background_sensitivity(
 	width = max(0.001, width)
 	depth = max(0.001, depth)
 	if use_percentiles:
-		lower_threshold, upper_threshold = calculate_thresholds(material, width, length, depth, incident_energy, lower_percentile, upper_percentile)
+		lower_threshold, upper_threshold = calculate_thresholds(
+			material, width, length, depth, incident_energy, lower_percentile, upper_percentile,
+			num_particles=num_electrons)
 	else:
 		lower_threshold, upper_threshold = lower_percentile, upper_percentile
 	detector = Detector(
 		material=material, width=width, length=length, depth=depth,
 		lower_threshold=lower_threshold, upper_threshold=upper_threshold)
-	world_radius = sqrt((3*width)**2 + length**2 + depth**2)/2
-	neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, distance=world_radius, shape="ambient")
-	photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, distance=world_radius, shape="ambient")
-	electron_beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
 	total_detection_rate = 0.
 	total_detection_rate_var = 0.
 	if include_crosstalk:
-		_, _, crosstalk_sensitivity, crosstalk_sensitivity_unc = calculate_sensitivity(detector, electron_beam, num_particles=1_000_000, use_cache=True)
+		electron_beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
+		_, _, crosstalk_sensitivity, crosstalk_sensitivity_unc = calculate_sensitivity(detector, electron_beam, num_particles=num_electrons, use_cache=True)
 		total_detection_rate += ELECTRON_RATE*crosstalk_sensitivity
-		total_detection_rate_var += (ELECTRON_RATE*crosstalk_sensitivity_unc) ** 2
+		total_detection_rate_var += (ELECTRON_RATE*crosstalk_sensitivity_unc)**2
 	if include_neutrons:
+		neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, width=3*width, height=length, shape="rectangular")
 		neutron_sensitivity, neutron_sensitivity_unc, _, _ = calculate_sensitivity(detector, neutron_beam, num_particles=num_background_particles, use_cache=True)
-		total_detection_rate += NEUTRON_FLUX_RATE*4*pi*world_radius**2*neutron_sensitivity
-		total_detection_rate_var += (NEUTRON_FLUX_RATE*4*pi*world_radius**2*neutron_sensitivity_unc)**2
+		total_detection_rate += NEUTRON_FLUX_RATE*3*width*length*neutron_sensitivity
+		total_detection_rate_var += (NEUTRON_FLUX_RATE*3*width*length*neutron_sensitivity_unc)**2
 	if include_photons:
+		photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, width=3*width, height=length, shape="rectangular")
 		photon_sensitivity, photon_sensitivity_unc, _, _ = calculate_sensitivity(detector, photon_beam, num_particles=num_background_particles, use_cache=True)
-		total_detection_rate += PHOTON_FLUX_RATE*4*pi*world_radius**2*photon_sensitivity
-		total_detection_rate_var += (PHOTON_FLUX_RATE*4*pi*world_radius**2*photon_sensitivity_unc)**2
+		total_detection_rate += PHOTON_FLUX_RATE*3*width*length*photon_sensitivity
+		total_detection_rate_var += (PHOTON_FLUX_RATE*3*width*length*photon_sensitivity_unc)**2
 
 	total_detection_rate_unc = sqrt(total_detection_rate_var)
 	if total_detection_rate_unc > max(.10*total_detection_rate, .10*ELECTRON_RATE):
@@ -498,7 +499,7 @@ def find_root(f: Callable[[float], float], bracket: tuple[float, float], x0: flo
 
 
 def test_plot_responses():
-	plot_responses(Detector("EJ-276D", width=2, length=10, depth=5, lower_threshold=5, upper_threshold=17), incident_energy=16.7)
+	plot_responses(Detector("EJ-276D", width=2, length=10, depth=5, lower_threshold=5, upper_threshold=17), incident_energy=16.5)
 
 
 if __name__ == "__main__" or __name__ == "__mp_main__":
@@ -517,12 +518,14 @@ if __name__ == "__main__":
 	args = parser.parse_args()
 
 	plot_pareto_fronts(
-		["EJ-276D", "EJ-100", "LaBr3", "silicon"],
+		["EJ-276D", "EJ-100", "LaBr3", "LYSO", "quartz", "silicon"],
 		{
-			"EJ-276D": dict(color="C2", linestyle="-."),
-			"EJ-100": dict(color="C2", linestyle="--"),
-			"LaBr3": dict(color="C0", linestyle="-"),
-			"silicon": dict(color="C1", linestyle=":"),
+			"EJ-276D": dict(color="C2", linestyle=":"),
+			"EJ-100": dict(color="C2", linestyle="-."),
+			"LaBr3": dict(color="C3", linestyle="--"),
+			"LYSO": dict(color="C3", linestyle="-"),
+			"quartz": dict(color="C0", linestyle="-"),
+			"silicon": dict(color="C1", linestyle="-"),
 		},
 		args.require_spectrometry,
 	)

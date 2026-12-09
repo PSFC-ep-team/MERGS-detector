@@ -5,13 +5,14 @@ import h5py
 import matplotlib.pyplot as plt
 from numpy import linspace, empty, count_nonzero
 
-from optimization import calculate_background_sensitivity
-from simulation import simulate, Solid, Beam
+from detector import calculate_response, Detector
+from optimization import calculate_background_sensitivity, FOCAL_PLANE_HEIGHT, tight_spectrum
+from simulation import Beam
 
 
 def scan():
 	if not os.path.isfile("results/scan.h5"):
-		num_particles = 10_000
+		num_electrons = 10_000
 
 		widths = linspace(0.0, 4.0, 9)
 		length = 30
@@ -29,20 +30,19 @@ def scan():
 					signal_to_background[i, j] = nan
 
 				else:
-					result = simulate(
-						"EJ-276D",
-						[Solid("box", x=width, y=length, z=depth)],
-						Beam("electron", 16.7, shape="rectangular", width=width, height=10),
-						num_particles=num_particles,
-					)
-					full_deposition[i, j] = result.Filter("E_deposited >= 16.69").Count().GetValue()/num_particles
-					spectroscopic_quality[i, j] = result.Filter("E_deposited >= 16.2").Count().GetValue()/num_particles
+					result = calculate_response(
+						Detector("EJ-276D", width, length, depth),
+						Beam("electron", tight_spectrum(16.5), shape="rectangular", width=width, height=FOCAL_PLANE_HEIGHT),
+						num_particles=num_electrons,
+					)[0]
+					full_deposition[i, j] = count_nonzero(result >= 16.49)/num_electrons
+					spectroscopic_quality[i, j] = count_nonzero(result >= 16.0)/num_electrons
 
 					signal_to_background[i, j] = .50/calculate_background_sensitivity(
 						"EJ-276D", width, length, depth,
-						lower_percentile=50, upper_percentile=100, incident_energy=16.7,
+						lower_percentile=50, upper_percentile=100, incident_energy=16.5,
 						include_neutrons=True, include_photons=True, include_crosstalk=False,
-						num_background_particles=100_000)
+						num_electrons=num_electrons, num_background_particles=100_000)
 
 		with h5py.File("results/scan.h5", "w") as file:
 			file["widths"] = widths
@@ -89,7 +89,7 @@ def scan():
 	plt.ylim(0, None)
 	plt.xlabel("Width (cm)")
 	plt.ylabel("Depth (cm)")
-	plt.colorbar().set_label("Fraction depositing > 16.2 MeV (%)")
+	plt.colorbar().set_label("Fraction depositing > 16.0 MeV (%)")
 	plt.savefig("figures/spectroscopic_quality.pdf")
 
 	plt.figure()

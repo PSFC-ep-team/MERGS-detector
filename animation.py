@@ -80,7 +80,7 @@ def animate_hodoscope(name: str, widths: Sequence[float], depths: Sequence[Seque
 	for photon_energy in photon_energies:
 		x = interp(photon_energy, dispersion_curve[:, 0], dispersion_curve[:, 1])
 		dispersion = interp(photon_energy, dispersion_curve[:, 0], gradient(dispersion_curve[:, 1], dispersion_curve[:, 0]))
-		beam = Beam(particle="electron", energy=photon_energy - 0.26, shape="circular", x=x, diameter=0.3*dispersion)
+		beam = Beam(particle="electron", energy=photon_energy - 0.255, shape="circular", x=x, diameter=0.3*dispersion)
 		result = simulate("EJ-276D", solids, beam, num_particles=num_particles, full_output=True)
 		entries.append(result.AsNumpy(["EventID", "TrackID", "x_incident", "channel", "E_deposited"]))
 

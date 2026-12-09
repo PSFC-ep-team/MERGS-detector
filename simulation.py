@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 from ROOT import RDataFrame
 from scipy import integrate
 
-from data import PARTICLE_DATA, MATERIAL_DATA, ELEMENT_DATA
+from data import PARTICLE_DATA, MATERIAL_DATA, ELEMENT_MASSES, ELEMENT_NAMES
 
 
 def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_particles: int, debug_mode=False, full_output=False) -> RDataFrame:
@@ -48,9 +48,9 @@ def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_partic
 		elements = MATERIAL_DATA[material]["elements"]
 		for element in elements.keys() | {"N"}:
 			element_info = xml.SubElement(
-				materials, "element", Z=f"{ELEMENT_DATA[element][0]}", name=element)
+				materials, "element", Z=f"{ELEMENT_NAMES.index(element)}", name=element)
 			xml.SubElement(
-				element_info, "atom", value=f"{ELEMENT_DATA[element][1]}", unit="g/mole")
+				element_info, "atom", value=f"{ELEMENT_MASSES[element]}", unit="g/mole")
 		material_info = xml.SubElement(
 			materials, "material", name=material, state="solid")
 		xml.SubElement(material_info, "D", value=f"{density}", unit="g/cm3")

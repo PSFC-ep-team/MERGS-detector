@@ -4,7 +4,7 @@ import os
 from typing import Literal, Optional
 
 import matplotlib.pyplot as plt
-from numpy import inf, array, empty, interp, loadtxt, median
+from numpy import inf, array, empty, interp, loadtxt, median, nanmax
 
 from detector import Detector
 from optimization import calculate_background_sensitivity, plot_responses, optimize_detector, ELECTRON_RATE
@@ -19,59 +19,58 @@ spectrum = spectrum_0 + spectrum_1
 
 
 def compare():
-	material = "EJ-276D"
-	modes = ["strip", "block"]
-	signal_sensitivities = array([.25, .50, .90])
-	incident_energies = array([10, 12, 14, 16, 16.7, 18])
+	os.makedirs("figures", exist_ok=True)
 
-	logging.info(f"designing {len(modes)*len(signal_sensitivities)*len(incident_energies)} {material} detectors...")
-	optimistic_background_levels = empty(
-		(signal_sensitivities.size, incident_energies.size),
-		dtype=[(mode, float) for mode in modes])
-	conservative_background_levels = empty(
-		(signal_sensitivities.size, incident_energies.size),
-		dtype=[(mode, float) for mode in modes])
-	count_rates = empty(
-		(signal_sensitivities.size, incident_energies.size),
-		dtype=[(mode, float) for mode in modes])
-	for mode in modes:
+	materials = ["EJ-276D", "LaBr3", "BGO", "quartz"]
+	signal_sensitivities = array([.50])
+	incident_energies = array([10., 12., 14., 16., 18.])
+
+	for material in materials:
+		logging.info(f"designing {2*len(signal_sensitivities)*len(incident_energies)} {material} detectors...")
+		optimistic_background_levels = empty(
+			(signal_sensitivities.size, incident_energies.size),
+			dtype=[("spectrometer", float), ("detector", float)])
+		conservative_background_levels = empty(
+			(signal_sensitivities.size, incident_energies.size),
+			dtype=[("spectrometer", float), ("detector", float)])
+		count_rates = empty(
+			(signal_sensitivities.size, incident_energies.size),
+			dtype=[("spectrometer", float), ("detector", float)])
+		for mode in ["spectrometer", "detector"]:
+			for i, signal_sensitivity in enumerate(signal_sensitivities):
+				num_processes = min(len(incident_energies), os.cpu_count())
+				for optimistic in [True, False]:
+					# determine the detector parameters
+					logging.info(f"launching {num_processes} simultaneus {'optimistic' if optimistic else 'conservative'} {signal_sensitivity:.0%} {mode} optimizations...")
+					with ProcessPoolExecutor(max_workers=num_processes) as pool:
+						results = []
+						for energy in incident_energies:
+							results.append(pool.submit(
+								optimize_and_evaluate_detector,
+								material, signal_sensitivity, 1/3 if mode == "spectrometer" else 0, optimistic, "any", energy,
+							))
+						for j, (energy, result) in enumerate(zip(incident_energies, results)):
+							try:
+								background_level, count_rate = result.result()
+							except RuntimeError:
+								background_level, count_rate = inf, inf
+							if optimistic:
+								optimistic_background_levels[mode][i, j] = background_level
+								count_rates[mode][i, j] = count_rate
+							else:
+								conservative_background_levels[mode][i, j] = background_level
+					logging.info(f"done with {'optimistic' if optimistic else 'conservative'} {signal_sensitivity:.0%} {mode}s!")
+		logging.info(f"all jobs completed!")
+
+		logging.info(f"plotting summary of {2*len(signal_sensitivities)*len(incident_energies)} {material} detectors...")
 		for i, signal_sensitivity in enumerate(signal_sensitivities):
-			num_processes = min(len(incident_energies), os.cpu_count())
-			for optimistic in [True, False]:
-				# determine the detector parameters
-				logging.info(f"launching {num_processes} simultaneus {'optimistic' if optimistic else 'conservative'} {signal_sensitivity:.0%} {mode} optimizations...")
-				with ProcessPoolExecutor(max_workers=num_processes) as pool:
-					results = []
-					for energy in incident_energies:
-						results.append(pool.submit(
-							optimize_and_evaluate_detector,
-							material, signal_sensitivity, 1/3 if mode != "strip" else 0, optimistic, mode, energy,
-						))
-					for j, (energy, result) in enumerate(zip(incident_energies, results)):
-						try:
-							background_level, count_rate = result.result(timeout=1800)
-						except RuntimeError:
-							background_level, count_rate = inf, inf
-						except TimeoutError:
-							logging.warning("I think one of the optimizations may have crashed.  I'm sorry; I don't know what to do about that.")
-							background_level, count_rate = inf, inf
-						if optimistic:
-							optimistic_background_levels[mode][i, j] = background_level
-							count_rates[mode][i, j] = count_rate
-						else:
-							conservative_background_levels[mode][i, j] = background_level
-				logging.info(f"done with {'optimistic' if optimistic else 'conservative'} {signal_sensitivity:.0%} {mode}s!")
-	logging.info(f"all jobs completed!")
+			plot_detector_concept(
+				material, signal_sensitivity, incident_energies,
+				optimistic_background_levels[i, :],
+				conservative_background_levels[i, :],
+				count_rates[i, :])
 
-	logging.info(f"plotting summary of {len(modes)*len(signal_sensitivities)*len(incident_energies)} {material} detectors...")
-	for i, signal_sensitivity in enumerate(signal_sensitivities):
-		plot_detector_concept(
-			material, signal_sensitivity, incident_energies,
-			optimistic_background_levels[i, :],
-			conservative_background_levels[i, :],
-			count_rates[i, :])
-
-	logging.info(f"done!")
+		logging.info(f"done!")
 	plt.show()
 
 
@@ -87,25 +86,25 @@ def plot_detector_concept(
 		optimistic_background_levels, conservative_background_levels, count_rates):
 	fig, axs = plt.subplots(nrows=2, ncols=1, sharex="all", gridspec_kw=dict(hspace=0), figsize=(5.0, 5.0))
 
-	for mode, color, label in [("block", "#dfa11a", "Large detector"), ("strip", "#3382d7", "Strip detector")]:
+	for mode, color, label in [("spectrometer", "#dfa11a", "Spectroscopic detector"), ("detector", "#3382d7", "Counting detector")]:
 		axs[0].plot(incident_energies, count_rates[mode] - ELECTRON_RATE, color, label=label)
 	axs[0].plot(
-		spectrum_energy, ELECTRON_RATE*spectrum/spectrum.max(),
+		spectrum_energy - 0.255, ELECTRON_RATE*spectrum/spectrum.max(),
 		color="k", linewidth=1.5, linestyle="dashed", label="Signal")
 	axs[0].grid()
 	axs[0].legend()
 	axs[0].set_yscale("log")
 	axs[0].set_ylim(ELECTRON_RATE/3, median(count_rates["block"])*3)
-	axs[0].set_ylabel("Total count rate (s⁻¹)")
+	axs[0].set_ylabel("Total counts (s⁻¹)")
 	axs[0].xaxis.set_ticks_position("none")
 
-	for mode, color in [("block", "#dfa11a"), ("strip", "#3382d7")]:
+	for mode, color in [("spectrometer", "#dfa11a"), ("detector", "#3382d7")]:
 		axs[1].fill_between(
 			incident_energies,
 			ELECTRON_RATE*optimistic_background_levels[mode],
 			ELECTRON_RATE*conservative_background_levels[mode],
 			facecolor=color, edgecolor="none", alpha=1/4)
-	for mode, color, label in [("block", "#dfa11a", "Large detector"), ("strip", "#3382d7", "Strip detector")]:
+	for mode, color, label in [("spectrometer", "#dfa11a", "Spectroscopic detector"), ("detector", "#3382d7", "Counting detector")]:
 		axs[1].plot(
 			incident_energies,
 			ELECTRON_RATE*conservative_background_levels[mode],
@@ -115,19 +114,48 @@ def plot_detector_concept(
 			ELECTRON_RATE*optimistic_background_levels[mode],
 			color, linewidth=1)
 	axs[1].plot(
-		spectrum_energy,
+		spectrum_energy - 0.255,
 		ELECTRON_RATE*signal_sensitivity*spectrum/spectrum.max(),
 		color="k", linewidth=1.5, linestyle="dashed", label="Signal")
 	axs[1].grid()
 	axs[1].legend()
 	axs[1].set_yscale("log")
-	axs[1].set_ylim(ELECTRON_RATE*signal_sensitivity/10, ELECTRON_RATE*conservative_background_levels["block"].max()*3)
-	axs[1].set_ylabel("Thresholded count rate (s⁻¹)")
+	axs[1].set_ylim(ELECTRON_RATE*signal_sensitivity/1000, ELECTRON_RATE*nanmax(conservative_background_levels["block"])*3)
+	axs[1].set_ylabel("Thresholded counts (s⁻¹)")
 	axs[1].set_xlim(10, 18)
 	axs[1].set_xlabel("Electron energy (MeV)")
 
 	fig.tight_layout()
 	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}.pdf")
+
+	fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(5.0, 3.0))
+
+	signal_levels = interp(incident_energies, spectrum_energy - .255, signal_sensitivity*spectrum/spectrum.max())
+	for mode, color in [("spectrometer", "#dfa11a"), ("detector", "#3382d7")]:
+		ax.fill_between(
+			incident_energies,
+			signal_levels/optimistic_background_levels[mode],
+			signal_levels/conservative_background_levels[mode],
+			facecolor=color, edgecolor="none", alpha=1/4)
+	for mode, color, label in [("spectrometer", "#dfa11a", "Large detector"), ("detector", "#3382d7", "Strip detector")]:
+		ax.plot(
+			incident_energies,
+			signal_levels/conservative_background_levels[mode],
+			color, linewidth=1, label=label)
+		ax.plot(
+			incident_energies,
+			signal_levels/optimistic_background_levels[mode],
+			color, linewidth=1)
+	ax.grid()
+	ax.legend()
+	ax.set_yscale("log")
+	ax.set_ylim(1e-2, 1e+2)
+	ax.set_ylabel("Signal/background")
+	ax.set_xlim(10, 18)
+	ax.set_xlabel("Electron energy (MeV)")
+
+	fig.tight_layout()
+	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}-sbr.pdf")
 
 
 def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, incident_energy: float, optimistic: bool, plot_filename: Optional[str] = None) -> tuple[float, float]:
