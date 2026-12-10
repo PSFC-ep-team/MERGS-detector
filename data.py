@@ -130,7 +130,7 @@ MATERIAL_DATA = {
 		"density": 1.099,  # g/cm³
 		"efficiency": 8_600.,  # photons/MeVee
 		"information_carrier": "photon",
-		"background": 4944*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
+		"background": 0,
 		"elements": {
 			"C": 4944,
 			"H": 4647,
@@ -140,7 +140,7 @@ MATERIAL_DATA = {
 		"density": 1.03,  # g/cm³
 		"efficiency": 10_000.,  # photons/MeVee
 		"information_carrier": "photon",
-		"background": 468*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
+		"background": 0,
 		"elements": {
 			"C": 468,
 			"H": 516,
@@ -175,7 +175,7 @@ MATERIAL_DATA = {
 		"density": 1.18,  # g/cm³
 		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
 		"information_carrier": "photon",
-		"background": 5*1.2e-12/(5700*365.25*24*60**2),  # Bq/molecule
+		"background": 0,
 		"elements": {
 			"C": 5,
 			"H": 8,
