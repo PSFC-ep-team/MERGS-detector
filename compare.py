@@ -94,7 +94,7 @@ def plot_detector_concept(
 	axs[0].grid()
 	axs[0].legend()
 	axs[0].set_yscale("log")
-	axs[0].set_ylim(ELECTRON_RATE/3, median(count_rates["block"])*3)
+	axs[0].set_ylim(ELECTRON_RATE/3, median(count_rates["spectrometer"])*3)
 	axs[0].set_ylabel("Total counts (s⁻¹)")
 	axs[0].xaxis.set_ticks_position("none")
 
@@ -120,7 +120,7 @@ def plot_detector_concept(
 	axs[1].grid()
 	axs[1].legend()
 	axs[1].set_yscale("log")
-	axs[1].set_ylim(ELECTRON_RATE*signal_sensitivity/1000, ELECTRON_RATE*nanmax(conservative_background_levels["block"])*3)
+	axs[1].set_ylim(ELECTRON_RATE*signal_sensitivity/1000, ELECTRON_RATE*nanmax(conservative_background_levels["spectrometer"])*3)
 	axs[1].set_ylabel("Thresholded counts (s⁻¹)")
 	axs[1].set_xlim(10, 18)
 	axs[1].set_xlabel("Electron energy (MeV)")
