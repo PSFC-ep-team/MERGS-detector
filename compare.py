@@ -1,3 +1,4 @@
+from argparse import ArgumentParser
 from concurrent.futures import ProcessPoolExecutor
 import logging
 import os
@@ -18,10 +19,10 @@ spectrum_energy, spectrum_1 = loadtxt("data/gamma1_spectrum_interpol.dat", unpac
 spectrum = spectrum_0 + spectrum_1
 
 
-def compare():
+def compare(plot: bool):
 	os.makedirs("figures", exist_ok=True)
 
-	materials = ["EJ-276D", "LaBr3", "BGO", "quartz", "PMMA"]
+	materials = ["EJ-276D", "quartz", "PMMA", "LaBr3", "BGO"]
 	signal_sensitivities = array([.50])
 	incident_energies = array([10., 12., 14., 16., 18.])
 
@@ -47,7 +48,7 @@ def compare():
 						for energy in incident_energies:
 							results.append(pool.submit(
 								optimize_and_evaluate_detector,
-								material, signal_sensitivity, 1/3 if mode == "spectrometer" else 0, optimistic, "any", energy,
+								material, signal_sensitivity, 1/3 if mode == "spectrometer" else 0, optimistic, "any", energy, plot,
 							))
 						for j, (energy, result) in enumerate(zip(incident_energies, results)):
 							try:
@@ -74,11 +75,24 @@ def compare():
 	plt.show()
 
 
-def optimize_and_evaluate_detector(material: str, signal_sensitivity: float, spectrometric_quality: float, optimistic: bool, mode: Literal["any", "strip", "block"], energy: float) -> tuple[float, float]:
-	width, length, depth, lower_threshold, upper_threshold, _, _ = optimize_detector(material, signal_sensitivity, spectrometric_quality, optimistic, mode, energy)
+def optimize_and_evaluate_detector(material: str, signal_sensitivity: float, spectrometric_quality: float, optimistic: bool, mode: Literal["any", "strip", "block"], energy: float, plot: bool) -> tuple[float, float]:
+	# decide whether to plot and where to save the plot
+	if plot:
+		plot_filename = f"optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}_{material}_{mode}_{'spectrometer' if spectrometric_quality > 0 else 'detector'}_response_to_{energy:.1f}MeV.pdf"
+	else:
+		plot_filename = None
+	# if there's no PSD, don't bother having separate designs for the optimistic and conservative cases because they should be basically the same
+	if material.startswith("EJ"):
+		optimistic_design = optimistic
+	else:
+		optimistic_design = True
+	width, length, depth, lower_threshold, upper_threshold, _, _ = optimize_detector(
+		material, signal_sensitivity, spectrometric_quality, optimistic_design, mode, energy,
+	)
 	return evaluate_detector(
-		material, width, length, depth, lower_threshold, upper_threshold, energy, optimistic=optimistic,
-		plot_filename=f"optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}_{material}_{mode}_{'spectrometer' if spectrometric_quality > 0 else 'detector'}_response_to_{energy:.1f}MeV.pdf")
+		material, width, length, depth, lower_threshold, upper_threshold, energy,
+		optimistic=optimistic, plot_filename=plot_filename,
+	)
 
 
 def plot_detector_concept(
@@ -199,4 +213,7 @@ if __name__ == "__main__" or __name__ == "__mp_main__":
 	logging.getLogger("PIL").setLevel(logging.WARNING)
 
 if __name__ == "__main__":
-	compare()
+	parser = ArgumentParser()
+	parser.add_argument("--make-plots", action="store_true")
+	args = parser.parse_args()
+	compare(args.make_plots)
