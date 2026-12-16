@@ -19,10 +19,9 @@ spectrum_energy, spectrum_1 = loadtxt("data/gamma1_spectrum_interpol.dat", unpac
 spectrum = spectrum_0 + spectrum_1
 
 
-def compare(plot: bool):
+def compare(materials: list[str], foil_material: str, plot: bool):
 	os.makedirs("figures", exist_ok=True)
 
-	materials = ["EJ-276D", "quartz", "PMMA", "LaBr3", "BGO"]
 	signal_sensitivities = array([.50])
 	incident_energies = array([10., 12., 14., 16., 18.])
 
@@ -48,7 +47,7 @@ def compare(plot: bool):
 						for energy in incident_energies:
 							results.append(pool.submit(
 								optimize_and_evaluate_detector,
-								material, signal_sensitivity, 1/3 if mode == "spectrometer" else 0, optimistic, "any", energy, plot,
+								material, foil_material, signal_sensitivity, 1/3 if mode == "spectrometer" else 0, optimistic, "any", energy, plot,
 							))
 						for j, (energy, result) in enumerate(zip(incident_energies, results)):
 							try:
@@ -75,7 +74,7 @@ def compare(plot: bool):
 	plt.show()
 
 
-def optimize_and_evaluate_detector(material: str, signal_sensitivity: float, spectrometric_quality: float, optimistic: bool, mode: Literal["any", "strip", "block"], energy: float, plot: bool) -> tuple[float, float]:
+def optimize_and_evaluate_detector(material: str, foil_material: str, signal_sensitivity: float, spectrometric_quality: float, optimistic: bool, mode: Literal["any", "strip", "block"], energy: float, plot: bool) -> tuple[float, float]:
 	# decide whether to plot and where to save the plot
 	if plot:
 		plot_filename = f"optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}_{material}_{mode}_{'spectrometer' if spectrometric_quality > 0 else 'detector'}_response_to_{energy:.1f}MeV.pdf"
@@ -85,12 +84,12 @@ def optimize_and_evaluate_detector(material: str, signal_sensitivity: float, spe
 	if material.startswith("EJ"):
 		optimistic_design = optimistic
 	else:
-		optimistic_design = True
+		optimistic_design = False
 	width, length, depth, lower_threshold, upper_threshold, _, _ = optimize_detector(
-		material, signal_sensitivity, spectrometric_quality, optimistic_design, mode, energy,
+		material, foil_material, signal_sensitivity, spectrometric_quality, optimistic_design, mode, energy,
 	)
 	return evaluate_detector(
-		material, width, length, depth, lower_threshold, upper_threshold, energy,
+		material, width, length, depth, lower_threshold, upper_threshold, foil_material, energy,
 		optimistic=optimistic, plot_filename=plot_filename,
 	)
 
@@ -172,16 +171,16 @@ def plot_detector_concept(
 	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}-sbr.pdf")
 
 
-def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, incident_energy: float, optimistic: bool, plot_filename: Optional[str] = None) -> tuple[float, float]:
+def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, foil_material: str, incident_energy: float, optimistic: bool, plot_filename: Optional[str] = None) -> tuple[float, float]:
 	""" calculate the range of possible background levels (per signal particle) and the total count rate of this detector """
 	num_background_particles = round(10_000_000/(width*depth*length)**(1/3))
 	background = calculate_background_sensitivity(
-		material, width, length, depth, lower_threshold, upper_threshold, incident_energy,
+		material, width, length, depth, lower_threshold, upper_threshold, foil_material, incident_energy,
 		include_photons=True, include_neutrons=not optimistic, include_crosstalk=not optimistic,
 		num_background_particles=num_background_particles,
 		use_percentiles=False)
 	count_rate = ELECTRON_RATE*(1 + calculate_background_sensitivity(
-		material, width, length, depth, IGNORABLE_PULSE_HEIGHT, inf, incident_energy,
+		material, width, length, depth, IGNORABLE_PULSE_HEIGHT, inf, foil_material, incident_energy,
 		include_photons=True, include_neutrons=True, include_crosstalk=True,
 		num_background_particles=num_background_particles,
 		use_percentiles=False))
@@ -213,7 +212,12 @@ if __name__ == "__main__" or __name__ == "__mp_main__":
 	logging.getLogger("PIL").setLevel(logging.WARNING)
 
 if __name__ == "__main__":
-	parser = ArgumentParser()
+	parser = ArgumentParser(
+		description="Optimize a set of detector designs for all electron energies at some materials"
+	)
+	parser.add_argument(
+		"--foil-material", type=str, default="aluminum",
+		choices=["aluminum", "tin", "tungsten", "gold", "uranium"])
 	parser.add_argument("--make-plots", action="store_true")
 	args = parser.parse_args()
-	compare(args.make_plots)
+	compare(["EJ-276D", "quartz", "PMMA", "LaBr3", "BGO"], args.foil_material, args.make_plots)

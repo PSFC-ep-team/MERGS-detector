@@ -33,7 +33,7 @@ NEUTRON_FLUX_RATE = 3e4  # n/cm²/s
 PHOTON_FLUX_RATE = 5e3 # γ/cm²/s
 
 
-def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], spectrometric: bool):
+def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], foil_material: str, spectrometric: bool):
 	os.makedirs("figures", exist_ok=True)
 
 	fronts = {}
@@ -44,7 +44,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 		fronts[material] = {}
 		for optimistic in [False, True]:
 			fronts[material][optimistic] = array(find_pareto_front(
-				material, optimistic, spectrometric))
+				material, foil_material, optimistic, spectrometric))
 
 	# plot the pareto fronts of performance
 	logging.info("Generating final plots...")
@@ -99,7 +99,7 @@ def plot_pareto_fronts(materials: list[str], styles: dict[str, dict[str, Any]], 
 		i = len(fronts[material][False])//2
 		width, length, depth, lower_threshold, upper_threshold, _, _ = fronts[material][False][i, :]
 		if not isnan(width):
-			plot_responses(Detector(material, width, length, depth, lower_threshold=lower_threshold, upper_threshold=upper_threshold), incident_energy=16.5)
+			plot_responses(Detector(material, width, length, depth, lower_threshold=lower_threshold, upper_threshold=upper_threshold, foil_material=foil_material), incident_energy=16.5)
 
 	# plot the background data
 	plt.figure(figsize=(4.0, 2.5))
@@ -143,7 +143,7 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 	intrinsic_weight = mass/(molar_mass*1.661e-24)*molar_background_rate  # Bq
 	intrinsic_response = array([0.1])
 
-	energy_bins = linspace(0.01, min(17.01, 1.5*detector.upper_threshold), 86)
+	energy_bins = linspace(0.01, min(18.01, 1.5*detector.upper_threshold), 86)
 	plt.figure(figsize=(4.0, 2.5))
 	# plot the histograms
 	counts = {}
@@ -182,15 +182,16 @@ def plot_responses(detector: Detector, incident_energy: float, num_background_pa
 	plt.ylabel("Counts (MeV⁻¹·s⁻¹)")
 	plt.tight_layout()
 	if filename is None:
-		filename = f"{detector.material_name}_{detector.width:.1f}cmx{detector.length:.1f}cmx{detector.depth:.1f}cm_response"
+		filename = f"{detector.material_name}_{detector.width:.1f}cmx{detector.length:.1f}cmx{detector.depth:.1f}cm_{detector.foil_material}_response"
 	plt.savefig(f"figures/{filename}.pdf")
 	logging.info(f"Saved response plot to figures/{filename}.pdf")
 
 
-def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> list[tuple[float, float, float, float, float, float, float]]:
+def find_pareto_front(material: str, foil_material: str, optimistic: bool, spectrometric: bool) -> list[tuple[float, float, float, float, float, float, float]]:
 	"""
 	find the pareto front of designs with high sensitivity to signal and low sensitivity to background
 	:param material: the material out of which the detector is made
+	:param foil_material: the material to put around each channel
 	:param optimistic: whether we assume we can use pulse shape discrimination and coincidence subtraction
 	:param spectrometric: whether to require that most electrons be fully stopped
 	:return: a bunch of designs specified by their width (cm), length (cm), depth (cm),
@@ -208,7 +209,7 @@ def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> l
 		for sensitivity in signal_sensitivities:
 			results.append(executor.submit(
 				optimize_detector,
-				material, sensitivity, 1/3 if spectrometric else 0, optimistic, "any", 16.5,
+				material, foil_material, sensitivity, 1/3 if spectrometric else 0, optimistic, "any", 16.5,
 			))
 		designs = []
 		for result in results:
@@ -223,10 +224,11 @@ def find_pareto_front(material: str, optimistic: bool, spectrometric: bool) -> l
 	return designs
 
 
-def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_quality: float, optimistic: bool, mode: Literal["block", "strip", "any"], incident_energy: float) -> tuple[float, float, float, float, float, float, float]:
+def optimize_detector(material: str, foil_material: str, signal_sensitivity: float, spectroscopic_quality: float, optimistic: bool, mode: Literal["block", "strip", "any"], incident_energy: float) -> tuple[float, float, float, float, float, float, float]:
 	"""
 	get the optimal dimensions and thresholds for a detector of the given material with at least the given signal sensitivity
 	:param material: the name of the active volume material
+	:param foil_material: the name of the material to wrap around the active volume
 	:param signal_sensitivity: the required fraction of signal electrons that generate pulses within the thresholds
 	:param spectroscopic_quality: the required fraction of electrons that we stop completely or almost completely
 	:param optimistic: whether we assume we can use pulse shape discrimination and coincidence subtraction
@@ -239,7 +241,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 	"""
 	os.makedirs("results/detectors", exist_ok=True)
 
-	filename = f"results/detectors/optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}pc_{incident_energy:.0f}MeV_{material}_{mode}_{spectroscopic_quality*100:.0f}.txt"
+	filename = f"results/detectors/optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}pc_{incident_energy:.0f}MeV_{material}_w_{foil_material}_{mode}_{spectroscopic_quality*100:.0f}.txt"
 
 	try:
 		with open(filename) as file:
@@ -247,6 +249,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 				raise RuntimeError("we already tried and failed to optimize this one.")
 		with open(filename) as file:
 			detector = json.load(file)
+		material, foil_material = detector["material"], detector["foil material"]
 		width, length, depth = detector["width (cm)"], detector["length (cm)"], detector["depth (cm)"]
 		lower_threshold, upper_threshold = detector["lower threshold (MeV)"], detector["upper threshold (MeV)"]
 		background_sensitivity, signal_sensitivity = detector["background sensitivity"], detector["signal sensitivity"]
@@ -259,7 +262,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 			solutions = []
 			for new_mode in ["block", "strip"]:
 				try:
-					solutions.append(optimize_detector(material, signal_sensitivity, spectroscopic_quality, optimistic, new_mode, incident_energy))
+					solutions.append(optimize_detector(material, foil_material, signal_sensitivity, spectroscopic_quality, optimistic, new_mode, incident_energy))
 				except RuntimeError:
 					pass
 			if len(solutions) == 0:
@@ -277,7 +280,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 
 					# do a quick test to see if this is possible
 					best_possible_energy_deposition = calculate_thresholds(
-						material, 10, FOCAL_PLANE_HEIGHT + 10, 10, incident_energy, 100*(1 - spectroscopic_quality))[0]
+						material, 10, FOCAL_PLANE_HEIGHT + 10, 10, foil_material, incident_energy, 100*(1 - spectroscopic_quality))[0]
 					if best_possible_energy_deposition < incident_energy - .6:
 						raise RuntimeError(f"Actually, {material} cannot possibly achieve {spectroscopic_quality:.0%} spectrometry for {incident_energy:.1f} MeV electrons")
 
@@ -285,13 +288,13 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 					lower_percentile, upper_percentile = 100*(1 - signal_sensitivity), 100
 					result = optimize.minimize(
 						lambda x: calculate_background_sensitivity(
-							material, x[0], x[1], x[2], lower_percentile, upper_percentile, incident_energy,
+							material, x[0], x[1], x[2], lower_percentile, upper_percentile, foil_material, incident_energy,
 							include_photons=True,
 							include_neutrons=not pulse_shape_discrimination,
 							include_crosstalk=not coincidence_counting),  # find the lowest background sensitivity
 						constraints=[optimize.NonlinearConstraint(
 							lambda x: calculate_thresholds(
-								material, x[0], x[1], x[2], incident_energy, 100*(1 - spectroscopic_quality))[0],
+								material, x[0], x[1], x[2], foil_material, incident_energy, 100*(1 - spectroscopic_quality))[0],
 							lb=incident_energy - .6, ub=inf,
 						)] if spectroscopic_quality > 0 else [],
 						x0=[4.0, 14.0, 6.0],
@@ -315,7 +318,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 					width, length, depth = 0.5, 10.0, 0.05 if material == "silicon" else 0.1
 					result = optimize.minimize_scalar(
 						lambda x: calculate_background_sensitivity(
-							material, width, length, depth, x, x + 100*signal_sensitivity, incident_energy,
+							material, width, length, depth, x, x + 100*signal_sensitivity, foil_material, incident_energy,
 							include_photons=True,
 							include_neutrons=not pulse_shape_discrimination,
 							include_crosstalk=not coincidence_counting),  # find the lowest background sensitivity
@@ -342,16 +345,18 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 					file.write("FAILURE")
 				raise
 
-		lower_threshold, upper_threshold = calculate_thresholds(material, width, length, depth, incident_energy, lower_percentile, upper_percentile)
+		lower_threshold, upper_threshold = calculate_thresholds(material, width, length, depth, foil_material, incident_energy, lower_percentile, upper_percentile)
 		background_sensitivity = result.fun
 
 		with open(filename, "w") as file:
 			json.dump({
+				"material": material,
 				"width (cm)": width,
 				"length (cm)": length,
 				"depth (cm)": depth,
 				"lower threshold (MeV)": lower_threshold,
 				"upper threshold (MeV)": upper_threshold,
+				"foil material": foil_material,
 				"incident energy (MeV)": incident_energy,
 				"background sensitivity": background_sensitivity,
 				"signal sensitivity": signal_sensitivity,
@@ -361,7 +366,7 @@ def optimize_detector(material: str, signal_sensitivity: float, spectroscopic_qu
 
 
 def calculate_thresholds(
-		material: str, width: float, length: float, depth: float, incident_energy: float,
+		material: str, width: float, length: float, depth: float, foil_material: str, incident_energy: float,
 		*percentile_values: float, num_particles=1_000_000,
 ) -> tuple[float, ...]:
 	"""
@@ -391,7 +396,7 @@ def calculate_thresholds(
 	width = max(0.001, width)
 	depth = max(0.001, depth)
 	detector = Detector(
-		material=material, width=width, length=length, depth=depth)
+		material=material, width=width, length=length, depth=depth, foil_material=foil_material)
 	beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
 	energies, _ = calculate_response(detector, beam, num_particles=num_particles)
 	efficiency = MATERIAL_DATA[material]["efficiency"]
@@ -419,9 +424,10 @@ def calculate_thresholds(
 
 
 def calculate_background_sensitivity(
-		material: str, width: float, length: float, depth: float, lower_percentile: float, upper_percentile: float, incident_energy: float,
+		material: str, width: float, length: float, depth: float, lower_percentile: float, upper_percentile: float,
+		foil_material: str, incident_energy: float,
 		include_neutrons=True, include_photons=True, include_crosstalk=True, include_intrinsic=False,
-		use_percentiles=True, num_electrons=1_000_000, num_background_particles=2_000_000,
+		use_percentiles=True, num_electrons=1_000_000, num_background_particles=5_000_000,
 ) -> float:
 	"""
 	the background sensitivity of this detector assuming ambient neutrons and photons with a 1/E² spectrum,
@@ -431,12 +437,12 @@ def calculate_background_sensitivity(
 	depth = max(0.001, depth)
 	if use_percentiles:
 		lower_threshold, upper_threshold = calculate_thresholds(
-			material, width, length, depth, incident_energy, lower_percentile, upper_percentile,
+			material, width, length, depth, foil_material, incident_energy, lower_percentile, upper_percentile,
 			num_particles=num_electrons)
 	else:
 		lower_threshold, upper_threshold = lower_percentile, upper_percentile
 	detector = Detector(
-		material=material, width=width, length=length, depth=depth,
+		material=material, width=width, length=length, depth=depth, foil_material=foil_material,
 		lower_threshold=lower_threshold, upper_threshold=upper_threshold)
 	total_detection_rate = 0.
 	total_detection_rate_var = 0.
@@ -529,20 +535,25 @@ if __name__ == "__main__" or __name__ == "__mp_main__":
 	logging.getLogger("PIL").setLevel(logging.WARNING)
 
 if __name__ == "__main__":
-	parser = argparse.ArgumentParser()
+	parser = argparse.ArgumentParser(
+		description="Find a Pareto front of optimal spectrometer designs for different materials",
+	)
+	parser.add_argument(
+		"--foil-material", type=str, default="aluminum",
+		choices=["aluminum", "tin", "tungsten", "gold", "uranium"])
 	parser.add_argument("--require-spectrometry", action="store_true")
 	args = parser.parse_args()
 
 	plot_pareto_fronts(
-		["EJ-276D", "EJ-100", "LaBr3", "LYSO", "quartz", "silicon"],
+		["EJ-276D", "LaBr3", "BGO", "quartz", "silicon"],
 		{
 			"EJ-276D": dict(color="C2", linestyle=":"),
-			"EJ-100": dict(color="C2", linestyle="-."),
 			"LaBr3": dict(color="C3", linestyle="--"),
-			"LYSO": dict(color="C3", linestyle="-"),
+			"BGO": dict(color="C3", linestyle=";"),
 			"quartz": dict(color="C0", linestyle="-"),
 			"silicon": dict(color="C1", linestyle="-"),
 		},
+		args.foil_material,
 		args.require_spectrometry,
 	)
 	plt.show()

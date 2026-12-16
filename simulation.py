@@ -15,7 +15,7 @@ from numpy.typing import NDArray
 from ROOT import RDataFrame
 from scipy import integrate
 
-from data import PARTICLE_DATA, MATERIAL_DATA, ELEMENT_MASSES, ELEMENT_NAMES
+from data import PARTICLE_DATA, MATERIAL_DATA, ELEMENT_MASSES, ELEMENT_NAMES, PARTICLE_NAMES
 
 
 def simulate(detector_material: str, solids: list[Solid], beam: Beam, num_particles: int, debug_mode=False, full_output=False) -> RDataFrame:
@@ -245,7 +245,7 @@ class Beam:
 		self.particle_name = particle
 		self.rest_mass = PARTICLE_DATA[particle]["rest_mass"]  # MeV/c²
 		self.charge = PARTICLE_DATA[particle]["charge"]  # e
-		self.number = PARTICLE_DATA[particle]["number"]
+		self.number = reverse_lookup(PARTICLE_NAMES, particle)
 		self.energy = energy
 		self.diameter = diameter
 		self.shape = shape
@@ -293,6 +293,14 @@ class Spectrum:
 		truncated_sum = integrate.trapezoid(new_probabilities, new_energies)
 		new_spectrum = Spectrum(f"{self.name} above {lower_bound} MeV", new_energies, new_probabilities)
 		return new_spectrum, truncated_sum/total_sum
+
+
+def reverse_lookup(d, value):
+	for this_key, this_value in d.items():
+		if this_value == value:
+			return this_key
+	raise KeyError(f"{value!r} does not appear in this dictionary")
+
 
 
 def test_simulation():

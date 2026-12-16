@@ -97,14 +97,22 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 	solids = []
 	# instantiate three adjacent detectors
 	for x in [-detector.width, 0, detector.width]:
-		solids.append(Solid("box", x_position=x, x=detector.width - detector.separation, y=detector.length, z=detector.depth))
+		solids.append(Solid(
+			"box", x_position=x,
+			x=detector.width - detector.foil_thickness, y=detector.length, z=detector.depth))
 	# instantiate some thin foil around them
-	if detector.separation != 0:
+	if detector.foil_thickness != 0:
 		for x in [-3*detector.width/2, -detector.width/2, detector.width/2, 3*detector.width/2]:
-			solids.append(Solid("box", x_position=x, x=detector.separation, y=detector.length, z=detector.depth, material="aluminum"))
-		for y in [-detector.length/2 - detector.separation/2, detector.length/2 + detector.separation/2]:
-			solids.append(Solid("box", y_position=y, x=3*detector.width + detector.separation, y=detector.separation, z=detector.depth, material="aluminum"))
-		solids.append(Solid("box", z_position=detector.depth/2 + detector.separation/2, x=3*detector.width + detector.separation, y=detector.length + 2*detector.separation, z=detector.separation, material="aluminum"))
+			solids.append(Solid(
+				"box", x_position=x,
+				x=detector.foil_thickness, y=detector.length, z=detector.depth, material=detector.foil_material))
+		for y in [-detector.length/2 - detector.foil_thickness/2, detector.length/2 + detector.foil_thickness/2]:
+			solids.append(Solid(
+				"box", y_position=y,
+				x=3*detector.width + detector.foil_thickness, y=detector.foil_thickness, z=detector.depth, material=detector.foil_material))
+		solids.append(Solid(
+			"box", z_position=detector.depth/2 + detector.foil_thickness/2,
+			x=3*detector.width + detector.foil_thickness, y=detector.length + 2*detector.foil_thickness, z=detector.foil_thickness, material=detector.foil_material))
 
 	# run the simulation
 	entries = simulate(
@@ -196,7 +204,7 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 		A = ELEMENT_NAMES.index(a_str)
 		Z = int(z_str)
 		return calculate_light_yield(deposited_energy*16/(A*Z**2), "alpha", material)
-	elif particle in ["neutron", "gamma"]:
+	elif particle in ["neutron", "photon"]:
 		# sometimes neutrons and photons deposit energy thru absorption and photoionization, in which case the energy is probably actually in a low-energy heavy ion so probably doesn't generate light, right?
 		return zeros_like(deposited_energy)
 	elif material in ["NaI", "LaBr3", "LaCl3", "BGO", "LYSO"] and particle == "proton":
@@ -207,14 +215,15 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 
 
 class Detector:
-	def __init__(self, material: str, width: float, length: float, depth: float, separation=0.02, lower_threshold=0., upper_threshold=inf):
+	def __init__(self, material: str, width: float, length: float, depth: float, foil_material="aluminum", foil_thickness=0.02, lower_threshold=0., upper_threshold=inf):
 		"""
 		a single channel of an electron detector
 		:param material: the name of the detection material
 		:param width: the scale of the detector in the dispersive direction (cm)
 		:param length: the scale of the detector in the nondispersive direction (cm)
 		:param depth: the scale of the detector in the beam direction (cm)
-		:param separation: the amount of aluminum to put between adjacent detectors (cm)
+		:param foil_material: the type of foil to put between adjacent detectors
+		:param foil_thickness: the amount of foil to put between adjacent detectors (cm)
 		:param lower_threshold: the minimum amount of energy in a pulse to be detected (MeV)
 		:param upper_threshold: the maximum amount of energy in a pulse to be detected (MeV)
 		"""
@@ -225,7 +234,8 @@ class Detector:
 		self.width = width
 		self.length = length
 		self.depth = depth
-		self.separation = separation
+		self.foil_material = foil_material
+		self.foil_thickness = foil_thickness
 		self.lower_threshold = lower_threshold
 		self.upper_threshold = upper_threshold
 

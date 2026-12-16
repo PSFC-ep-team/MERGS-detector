@@ -19,10 +19,14 @@ ELEMENT_MASSES = {
 	"Ge": 72.630,
 	"Br": 79.904,
 	"Y": 88.906,
+	"Sn": 118.71,
 	"I": 126.90,
 	"La": 138.91,
 	"Lu": 174.97,
+	"W": 183.84,
+	"Au": 196.97,
 	"Bi": 208.98,
+	"U": 238.03,
 }
 
 def infer_nucleus_name(key: int) -> str:
@@ -33,7 +37,7 @@ def infer_nucleus_name(key: int) -> str:
 
 PARTICLE_NAMES = {
 	11: "electron",
-	22: "gamma",
+	22: "photon",
 	2112: "neutron",
 	2212: "proton",
 	1000010020: "deuteron",
@@ -53,22 +57,22 @@ PARTICLE_DATA = {
 	"electron": {
 		"rest_mass": 0.511,
 		"charge": -1,
-		"number": 11,
 	},
 	"proton": {
 		"rest_mass": 938.272,
 		"charge": +1,
-		"number": 2212,
+	},
+	"deuteron": {
+		"rest_mass": 1876.124,
+		"charge": +1,
 	},
 	"neutron": {
 		"rest_mass": 939.565,
 		"charge": 0,
-		"number": 2112,
 	},
 	"photon": {
 		"rest_mass": 0,
 		"charge": 0,
-		"number": 22,
 	},
 }
 
@@ -146,6 +150,17 @@ MATERIAL_DATA = {
 			"H": 516,
 		},
 	},
+	"PMMA": {
+		"density": 1.18,  # g/cm³
+		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
+		"information_carrier": "photon",
+		"background": 0,
+		"elements": {
+			"C": 5,
+			"H": 8,
+			"O": 2,
+		},
+	},
 	"quartz": {
 		"density": 2.65,  # g/cm³
 		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
@@ -154,12 +169,6 @@ MATERIAL_DATA = {
 		"elements": {
 			"Si": 1,
 			"O": 2,
-		},
-	},
-	"aluminum": {
-		"density": 2.699,  # g/cm³
-		"elements": {
-			"Al": 1,
 		},
 	},
 	"silicon": {
@@ -171,15 +180,34 @@ MATERIAL_DATA = {
 			"Si": 1,
 		},
 	},
-	"PMMA": {
-		"density": 1.18,  # g/cm³
-		"efficiency": 100.,  # assuming that 1‰ of the electron's energy goes into 10 eV Cherenkov photons
-		"information_carrier": "photon",
-		"background": 0,
+	"aluminum": {
+		"density": 2.699,  # g/cm³
 		"elements": {
-			"C": 5,
-			"H": 8,
-			"O": 2,
+			"Al": 1,
+		},
+	},
+	"tin": {
+		"density": 7.310,  # g/cm³
+		"elements": {
+			"Sn": 1,
+		},
+	},
+	"tungsten": {
+		"density": 19.254,  # g/cm³
+		"elements": {
+			"W": 1,
+		},
+	},
+	"gold": {
+		"density": 19.283,  # g/cm³
+		"elements": {
+			"Au": 1,
+		},
+	},
+	"uranium": {
+		"density": 19.050,  # g/cm³
+		"elements": {
+			"U": 1,
 		},
 	},
 }

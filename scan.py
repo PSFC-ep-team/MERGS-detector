@@ -39,7 +39,7 @@ def scan():
 					spectroscopic_quality[i, j] = count_nonzero(result >= 16.0)/num_electrons
 
 					signal_to_background[i, j] = .50/calculate_background_sensitivity(
-						"EJ-276D", width, length, depth,
+						"EJ-276D", width, length, depth, foil_material="Al",
 						lower_percentile=50, upper_percentile=100, incident_energy=16.5,
 						include_neutrons=True, include_photons=True, include_crosstalk=False,
 						num_electrons=num_electrons, num_background_particles=100_000)
