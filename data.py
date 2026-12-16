@@ -130,6 +130,16 @@ MATERIAL_DATA = {
 			"O": 50,
 		},
 	},
+	"EJ-276": {
+		"density": 1.096,  # g/cm³
+		"efficiency": 8_600.,  # photons/MeVee
+		"information_carrier": "photon",
+		"background": 0,
+		"elements": {
+			"C": 4906,
+			"H": 4546,
+		},
+	},
 	"EJ-276D": {
 		"density": 1.099,  # g/cm³
 		"efficiency": 8_600.,  # photons/MeVee

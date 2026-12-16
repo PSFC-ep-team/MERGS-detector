@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from argparse import ArgumentParser
 import os
 import re
 
+import matplotlib.pyplot as plt
 from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, genfromtxt, exp, sqrt, concatenate, \
-	quantile, unique, interp, diff
+	quantile, unique, interp, diff, shape, digitize, savetxt, insert
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
@@ -92,7 +94,7 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 	return direct_sensitivity, direct_sensitivity_error, cross_sensitivity, cross_sensitivity_error
 
 
-def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> tuple[NDArray, NDArray]:
+def calculate_response(detector: Detector, beam: Beam, num_particles=10000, use_light_yield_correction=True) -> tuple[NDArray, NDArray]:
 	""" run a simulation for this detector and extract the total light output from each interacting particle in both this and adjacent detectors """
 	solids = []
 	# instantiate three adjacent detectors
@@ -130,20 +132,23 @@ def calculate_response(detector: Detector, beam: Beam, num_particles=10000) -> t
 	for detector_index in range(3):
 		local_entries = entries.Filter(f"channel == {detector_index}")
 		local_particle_ids = local_entries.AsNumpy(["ParticleID"])["ParticleID"]
-		local_light_yield = empty(local_entries.Count().GetValue())
-		for particle_id in unique(local_particle_ids):
-			relevant_entries = local_entries.Filter(f"ParticleID == {particle_id}")  # do the light yield curve for each particle species
-			local_light_yield[local_particle_ids == particle_id] = calculate_light_yield(
-				relevant_entries.AsNumpy(["E_deposited"])["E_deposited"],
-				PARTICLE_NAMES[particle_id],
-				detector.material_name)
+		if use_light_yield_correction:
+			local_pulse_height = empty(local_entries.Count().GetValue())
+			for particle_id in unique(local_particle_ids):
+				relevant_entries = local_entries.Filter(f"ParticleID == {particle_id}")  # do the light yield curve for each particle species
+				local_pulse_height[local_particle_ids == particle_id] = calculate_light_yield(
+					relevant_entries.AsNumpy(["E_deposited"])["E_deposited"],
+					PARTICLE_NAMES[particle_id],
+					detector.material_name)
+		else:
+			local_pulse_height = local_entries.AsNumpy(["E_deposited"])["E_deposited"]
 		local_event_ids = local_entries.AsNumpy(["EventID"])["EventID"]
-		light_yield = histogram(
+		total_pulse_heights = histogram(
 			local_event_ids,
-			weights=local_light_yield,
+			weights=local_pulse_height,
 			bins=concatenate([unique(local_event_ids), [inf]]))[0]
-		light_yield = light_yield[light_yield > 0]
-		responses.append(light_yield)
+		total_pulse_heights = total_pulse_heights[total_pulse_heights > 0]
+		responses.append(total_pulse_heights)
 
 	return responses[1], concatenate([responses[0], responses[2]])  # combine the two adjacent detectors when you return
 
@@ -168,12 +173,6 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 	elif material in ["quartz", "PMMA"]:
 		# anything other than a positron or electron is too heavy to give off Cherenkov radiation
 		return 0
-	elif material == "EJ-276D" and particle == "proton":
-		# Ngo et al, Nucl Inst Method Phys Res A 1051 (2023), 168216
-		return 0.73*deposited_energy - 3.5*(1 - exp(-0.20*deposited_energy))
-	elif material == "EJ-276D":
-		# assume EJ-276D is similar to EJ-301
-		return calculate_light_yield(deposited_energy, particle, "EJ-301")
 	elif material == "EJ-301" and particle in ["proton", "alpha"]:
 		# Verbinski et al, Nucl Inst Method 65 (1968), p 8--25
 		Na22_edge = 2*1.28**2/(2*1.28 + 0.510999)
@@ -186,9 +185,18 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 		# Di Fulvio et al (2016)
 		deposited_energy = 9/8*deposited_energy
 		return 0.61*deposited_energy - 3.13*(1 - np.exp(-0.16*deposited_energy))
+	elif material == "EJ-276" and particle == "proton":
+		# Ngo et al, Nucl Inst Method Phys Res A 1051 (2023), 168216
+		return 0.73*deposited_energy - 3.5*(1 - exp(-0.20*deposited_energy))
+	elif material == "EJ-276":
+		# assume EJ-276 is similar to EJ-301
+		return calculate_light_yield(deposited_energy, particle, "EJ-301")
+	elif material == "EJ-276D":
+		# assume EJ-276D is similar to EJ-276
+		return calculate_light_yield(deposited_energy, particle, "EJ-276")
 	elif material == "EJ-100":
 		# assume EJ-100 is similar to EJ-276
-		return calculate_light_yield(deposited_energy, particle, "EJ-276D")
+		return calculate_light_yield(deposited_energy, particle, "EJ-276")
 	elif particle in ["deuteron", "triton"]:
 		# assume deuterons and tritons have similar curves to protons
 		return calculate_light_yield(deposited_energy, "proton", material)
@@ -212,6 +220,63 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 		return deposited_energy
 	else:
 		raise ValueError(f"I don't know the light yield curve for {particle}s in {material}")
+
+
+def calculate_response_matrix(detector: Detector, energy_bins: NDArray, num_particles=10_000, use_light_yield_correction=True, plot=False) -> dict[str, NDArray]:
+	"""
+	calculate the full response matrix of this detector to electrons, protons, neutrons, and gamma-rays that are uniformly incident across the front face
+	:param detector: the detector design to test.  thresholds will be ignored.
+	:param energy_bins: the energy bins to use for both incident radiation (MeV) and light yield (MeVee)
+	:param num_particles: the number of particles to simulate at each particle type and energy
+	:param use_light_yield_correction: whether to define the rows as light yield (MeVee) or raw deposited energy (MeV)
+	:param plot: whether to show nice visualizations
+	:return: a dict containing a bunch of matrices for different particles
+	"""
+	os.makedirs("results", exist_ok=True)
+
+	matrix = {}
+	for particle in ["electron", "proton", "deuteron", "neutron", "photon"]:
+		matrix[particle] = empty((len(energy_bins) - 1, len(energy_bins) - 1))
+		for j in range(shape(matrix[particle])[1]):
+			E_min = energy_bins[j]
+			E_max = energy_bins[j + 1]
+			energy = Spectrum(f"{(E_min + E_max)/2:.1f} MeV", array([E_min, E_max]), array([1, 1]))
+			matrix[particle][:, j] = histogram(
+				calculate_response(
+					detector,
+					Beam(particle, energy, shape="rectangular", width=detector.width, height=detector.length),
+					use_light_yield_correction=use_light_yield_correction,
+					num_particles=num_particles)[0],
+				bins=energy_bins,
+			)[0]/num_particles
+		savetxt(
+			f"results/response_matrix_of_{detector.width:.0f}×{detector.length:.0f}_{detector.material_name}_to_{particle}s.txt",
+			insert(insert(matrix[particle], 0, energy_bins[1:], axis=0), 0, energy_bins, axis=1),
+		)
+
+	if plot:
+		os.makedirs("figures", exist_ok=True)
+		plt.figure(figsize=(4.5, 3.0))
+		for particle, color, default_energy in [("electron", "blue", 16.5), ("proton", "red", 14.0), ("deuteron", "pink", 12.5), ("neutron", "gray", 14.0), ("photon", "green", 10)]:
+			j = digitize(default_energy, energy_bins)
+			plt.stairs(
+				matrix[particle][:, j], energy_bins,
+				color="tab:" + color,
+				linewidth=1.5,
+				zorder=2,
+				label=f"{default_energy:.1f} MeV {particle}s",
+			)
+		plt.grid()
+		plt.legend()
+		plt.yscale("log")
+		plt.xlabel("Pulse height (MeVee)" if use_light_yield_correction else "Deposited energy (MeV)")
+		plt.ylabel("Response (probability/bin)")
+		plt.xlim(0, energy_bins[-1])
+		plt.ylim(1e-3, 1)
+		plt.tight_layout()
+		plt.savefig(f"figures/response_function_of_{detector.material_name}.pdf")
+
+	return matrix
 
 
 class Detector:
@@ -286,42 +351,32 @@ def test_light_yield():
 
 
 if __name__ == "__main__":
-	import matplotlib.pyplot as plt
+	parser = ArgumentParser(
+		description="Optimize a set of detector designs for all electron energies at some materials",
+	)
+	parser.add_argument(
+		"--material", type=str,
+		help="The name of the active volume material")
+	parser.add_argument(
+		"--width", type=float,
+		help="The size of each channel in the dispersive direction (cm)")
+	parser.add_argument(
+		"--length", type=float,
+		help="The size of each channel in the nondispersive direction (cm)")
+	parser.add_argument(
+		"--depth", type=float,
+		help="The size of each channel in the direction of particle travel (cm)")
+	parser.add_argument(
+		"--use-E-deposited", action="store_true",
+		help="Include this to return a response in terms of deposited energy (MeV) rather than in terms of pulse size (MeVee)")
+	parser.add_argument(
+		"--make-plots", action="store_true",
+		help="Include this to generate, save, and show an illustrative plot in addition to saving the matrices")
+	args = parser.parse_args()
 
-	os.makedirs("figures", exist_ok=True)
-
-	energy_bins = linspace(0, 20, 41)
-
-	for material, l_CSDA, r_Moliere in [
-		("EJ-276D", 5.0, 1.9), ("EJ-100", 5.2, 2.0),
-		("quartz", 3.1, 1.2), ("PMMA", 6.4, 1.8),
-		("silicon", 0.06, 0.1),
-		("LaBr3", 1.6, 2.3), ("LaCl3", 2.1, 2.2), ("BGO", 1.2, 2.0), ("NaI", 2.2, 2.6), ("LYSO", 1.2, 2.0),
-	]:
-		plt.figure(figsize=(4.0, 3.0))
-		for energy, particle, color in [(14.05, "neutron", "gray"), (10, "photon", "green"), (16.75, "electron", "blue")]:
-			response = histogram(
-				calculate_response(
-					Detector(material, 2*r_Moliere, 2*r_Moliere, 1.5*l_CSDA),
-					Beam(particle, energy),
-					num_particles=10_000,
-				)[0],
-				bins=energy_bins,
-			)[0]/10_000
-			plt.stairs(
-				response, energy_bins,
-				color="tab:" + color,
-				linewidth=1.5,
-				label=f"{energy:.1f} MeV {particle.capitalize()}s",
-			)
-		plt.grid()
-		plt.legend()
-		plt.yscale("log")
-		plt.xlabel("Pulse height (MeVee)")
-		plt.ylabel("Response (probability/bin)")
-		plt.xlim(0, 18)
-		plt.ylim(1e-3, 1)
-		plt.tight_layout()
-		plt.savefig(f"figures/response_function_of_{material}.pdf")
-
-	plt.close("all")
+	calculate_response_matrix(
+		Detector(args.material, args.width, args.length, args.depth),
+		linspace(0, 20, 41),
+		use_light_yield_correction=not args.use_E_deposited,
+		plot=True)
+	plt.show()
