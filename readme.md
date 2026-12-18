@@ -162,7 +162,7 @@ The relevant CMake options are:
 * `XercesC_INCLUDE_DIR` which should point to the `include/` subfolder of the Xerces installation, if Xerces wasn't installed in the default place
 * `XercesC_VERSION` which should be set to the version of Xerces you installed, if Xerces wasn't installed in the default place
 * `ROOT_DIR` which should point to the `cmake` subfolder of the ROOT installation
-* `Geant4_DIR` which should point to the `lib/cmake/Geant4/` subfolder of the Geant4 installation if Geant4 wasn't installed in the default place.
+* `Geant4_DIR` which should point to the `lib/cmake/Geant4/` or `lib64/cmake/Geant4/` subfolder of the Geant4 installation if Geant4 wasn't installed in the default place.
 
 Areg says you also need to pass a `-jN` flag to Make to specify how many cores it can use, but you don't need to do that as long as you're either in a partition or on a personal device.
 Just let it infer the number of cores you have (this is one of the few actually good defaults).
