@@ -241,7 +241,7 @@ def optimize_detector(material: str, foil_material: str, signal_sensitivity: flo
 	"""
 	os.makedirs("results/detectors", exist_ok=True)
 
-	filename = f"results/detectors/optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}pc_{incident_energy:.0f}MeV_{material}_w_{foil_material}_{mode}_{spectroscopic_quality*100:.0f}.txt"
+	filename = f"results/detectors/optimal_{'optimistic' if optimistic else 'conservative'}_{signal_sensitivity*100:.0f}pc_{incident_energy:.0f}MeV_{material}_w_{foil_material[:4]}_{mode}_{spectroscopic_quality*100:.0f}.txt"
 
 	try:
 		with open(filename) as file:
@@ -257,7 +257,7 @@ def optimize_detector(material: str, foil_material: str, signal_sensitivity: flo
 
 	except FileNotFoundError:
 		coincidence_counting = optimistic
-		pulse_shape_discrimination = optimistic and material.startswith("EJ")
+		pulse_shape_discrimination = optimistic and material.startswith("EJ-2")
 		if mode == "any":
 			solutions = []
 			for new_mode in ["block", "strip"]:
@@ -287,11 +287,9 @@ def optimize_detector(material: str, foil_material: str, signal_sensitivity: flo
 					# optimize with fixed thresholds
 					lower_percentile, upper_percentile = 100*(1 - signal_sensitivity), 100
 					result = optimize.minimize(
-						lambda x: calculate_background_sensitivity(
+						lambda x: detector_quality(
 							material, x[0], x[1], x[2], lower_percentile, upper_percentile, foil_material, incident_energy,
-							include_photons=True,
-							include_neutrons=not pulse_shape_discrimination,
-							include_crosstalk=not coincidence_counting),  # find the lowest background sensitivity
+							pulse_shape_discrimination, coincidence_counting),  # find the lowest background sensitivity
 						constraints=[optimize.NonlinearConstraint(
 							lambda x: calculate_thresholds(
 								material, x[0], x[1], x[2], foil_material, incident_energy, 100*(1 - spectroscopic_quality))[0],
@@ -317,11 +315,10 @@ def optimize_detector(material: str, foil_material: str, signal_sensitivity: flo
 					# optimize with fixed dimensions
 					width, length, depth = 0.5, 10.0, 0.05 if material == "silicon" else 0.1
 					result = optimize.minimize_scalar(
-						lambda x: calculate_background_sensitivity(
+						lambda x: detector_quality(
 							material, width, length, depth, x, x + 100*signal_sensitivity, foil_material, incident_energy,
-							include_photons=True,
-							include_neutrons=not pulse_shape_discrimination,
-							include_crosstalk=not coincidence_counting),  # find the lowest background sensitivity
+							pulse_shape_discrimination=pulse_shape_discrimination,
+							coincidence_counting=coincidence_counting),  # find the lowest background sensitivity
 						bounds=(0., 100.*(1 - signal_sensitivity)),
 						options=dict(
 							xatol=1.e-4,
@@ -363,6 +360,24 @@ def optimize_detector(material: str, foil_material: str, signal_sensitivity: flo
 			}, file, indent="\t")
 
 	return width, length, depth, lower_threshold, upper_threshold, background_sensitivity, signal_sensitivity
+
+
+def detector_quality(
+		material: str, width: float, length: float, depth: float,
+		lower_percentile: float, upper_percentile: float,
+		foil_material: str, incident_energy: float,
+		pulse_shape_discrimination: bool, coincidence_counting: bool,
+):
+	"""
+	an objective function to use in the optimization.  it weighs both the signal-to-background ratio and the effect of pileup.
+	"""
+	background_sensitivity, count_rate = calculate_background_sensitivity(
+		material, width, length, depth, lower_percentile, upper_percentile, use_percentiles=True,
+		foil_material=foil_material, incident_energy=incident_energy,
+		pulse_shape_discrimination=pulse_shape_discrimination,
+		coincidence_counting=coincidence_counting,
+	)
+	return background_sensitivity + count_rate/50_000
 
 
 def calculate_thresholds(
@@ -426,12 +441,13 @@ def calculate_thresholds(
 def calculate_background_sensitivity(
 		material: str, width: float, length: float, depth: float, lower_percentile: float, upper_percentile: float,
 		foil_material: str, incident_energy: float,
-		include_neutrons=True, include_photons=True, include_crosstalk=True, include_intrinsic=False,
+		pulse_shape_discrimination: bool, coincidence_counting: bool,
 		use_percentiles=True, num_electrons=1_000_000, num_background_particles=5_000_000,
-) -> float:
+) -> tuple[float, float]:
 	"""
 	the background sensitivity of this detector assuming ambient neutrons and photons with a 1/E² spectrum,
-	expressed as the number of background counts per incident signal electron
+	expressed as the number of background counts per incident signal electron, and
+	the total unthresholded count rate this detector would see per second
 	"""
 	width = max(0.001, width)
 	depth = max(0.001, depth)
@@ -444,29 +460,40 @@ def calculate_background_sensitivity(
 	detector = Detector(
 		material=material, width=width, length=length, depth=depth, foil_material=foil_material,
 		lower_threshold=lower_threshold, upper_threshold=upper_threshold)
+
+	total_count_rate = ELECTRON_RATE
 	total_detection_rate = 0.
 	total_detection_rate_var = 0.
-	if include_crosstalk:
-		electron_beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
-		_, _, crosstalk_sensitivity, crosstalk_sensitivity_unc = calculate_sensitivity(detector, electron_beam, num_particles=num_electrons, use_cache=True)
+
+	# cross-talk
+	electron_beam = Beam("electron", tight_spectrum(incident_energy), width=width, height=FOCAL_PLANE_HEIGHT, shape="rectangular")
+	_, _, crosstalk_sensitivity, crosstalk_sensitivity_unc = calculate_sensitivity(
+		detector.without_thresholds(), electron_beam, num_particles=num_electrons, use_cache=True)
+	total_count_rate += ELECTRON_RATE*crosstalk_sensitivity
+	if not coincidence_counting:
+		_, _, crosstalk_sensitivity, crosstalk_sensitivity_unc = calculate_sensitivity(
+			detector, electron_beam, num_particles=num_electrons, use_cache=True)
 		total_detection_rate += ELECTRON_RATE*crosstalk_sensitivity
 		total_detection_rate_var += (ELECTRON_RATE*crosstalk_sensitivity_unc)**2
-	if include_neutrons:
-		neutron_beam = Beam("neutron", BACKGROUND_NEUTRON_SPECTRUM, width=3*width, height=length, shape="rectangular")
-		neutron_sensitivity, neutron_sensitivity_unc, _, _ = calculate_sensitivity(detector, neutron_beam, num_particles=num_background_particles, use_cache=True)
-		total_detection_rate += NEUTRON_FLUX_RATE*3*width*length*neutron_sensitivity
-		total_detection_rate_var += (NEUTRON_FLUX_RATE*3*width*length*neutron_sensitivity_unc)**2
-	if include_photons:
-		photon_beam = Beam("photon", BACKGROUND_PHOTON_SPECTRUM, width=3*width, height=length, shape="rectangular")
-		photon_sensitivity, photon_sensitivity_unc, _, _ = calculate_sensitivity(detector, photon_beam, num_particles=num_background_particles, use_cache=True)
-		total_detection_rate += PHOTON_FLUX_RATE*3*width*length*photon_sensitivity
-		total_detection_rate_var += (PHOTON_FLUX_RATE*3*width*length*photon_sensitivity_unc)**2
-	if include_intrinsic:
-		if lower_threshold <= 0:
-			molar_background_rate = MATERIAL_DATA[material]["background"]  # Bq/molecule
-			molar_mass = sum(ELEMENT_MASSES[symbol]*abundance for symbol, abundance in MATERIAL_DATA[material]["elements"].items())  # Da/molecule
-			mass = width*length*depth*MATERIAL_DATA[material]["density"]  # g
-			total_detection_rate += mass/(molar_mass*1.661e-24)*molar_background_rate  # Bq
+
+	# background radiation
+	for particle, flux_rate, spectrum, discrimination in [("neutron", NEUTRON_FLUX_RATE, BACKGROUND_NEUTRON_SPECTRUM, pulse_shape_discrimination), ("photon", PHOTON_FLUX_RATE, BACKGROUND_PHOTON_SPECTRUM, False)]:
+		width_buffer = min(width, depth, 2.0)
+		background_beam = Beam(particle, spectrum, width=width + 2*width_buffer, height=length, shape="rectangular")
+		background_sensitivity, background_sensitivity_unc, _, _ = calculate_sensitivity(
+			detector.without_thresholds(), background_beam, num_particles=num_background_particles, use_cache=True)
+		total_count_rate += flux_rate*(width + 2*width_buffer)*length*background_sensitivity
+		if not discrimination:
+			background_sensitivity, background_sensitivity_unc, _, _ = calculate_sensitivity(
+				detector, background_beam, num_particles=num_background_particles, use_cache=True)
+			total_detection_rate += flux_rate*(width + 2*width_buffer)*length*background_sensitivity
+			total_detection_rate_var += (flux_rate*(width + 2*width_buffer)*length*background_sensitivity_unc)**2
+
+	# intrinsic background
+	molar_background_rate = MATERIAL_DATA[material]["background"]  # Bq/molecule
+	molar_mass = sum(ELEMENT_MASSES[symbol]*abundance for symbol, abundance in MATERIAL_DATA[material]["elements"].items())  # Da/molecule
+	mass = width*length*depth*MATERIAL_DATA[material]["density"]  # g
+	total_detection_rate += mass/(molar_mass*1.661e-24)*molar_background_rate  # Bq
 
 	total_detection_rate_unc = sqrt(total_detection_rate_var)
 	if total_detection_rate_unc > max(.10*total_detection_rate, .10*ELECTRON_RATE):
@@ -476,7 +503,7 @@ def calculate_background_sensitivity(
 			f"{detector.lower_threshold:.2g} and {detector.upper_threshold:.2g} MeV, we got an unacceptably "
 			f"uncertain anser of {total_detection_rate:.3g} ± {total_detection_rate_unc:.3g}.")
 
-	return total_detection_rate/ELECTRON_RATE
+	return total_detection_rate/ELECTRON_RATE, total_count_rate
 
 
 def tight_spectrum(central_energy: float, width=0.3) -> Spectrum:
@@ -536,21 +563,28 @@ if __name__ == "__main__" or __name__ == "__mp_main__":
 
 if __name__ == "__main__":
 	parser = argparse.ArgumentParser(
-		description="Find a Pareto front of optimal spectrometer designs for different materials",
-	)
+		description="Find a Pareto front of optimal spectrometer designs for different materials")
+	parser.add_argument(
+		"--materials", type=str,
+		help="Comma-separated list of materials to try")
 	parser.add_argument(
 		"--foil-material", type=str, default="aluminum",
-		choices=["aluminum", "tin", "tungsten", "gold", "uranium"])
+		choices=["aluminum", "tin", "tungsten", "gold", "uranium"],
+		help="The name of the material to wrap around each channel")
 	parser.add_argument("--require-spectrometry", action="store_true")
 	args = parser.parse_args()
 
 	plot_pareto_fronts(
-		["EJ-276D", "LaBr3", "BGO", "quartz", "silicon"],
+		args.materials.split(","),
 		{
-			"EJ-276D": dict(color="C2", linestyle=":"),
-			"LaBr3": dict(color="C3", linestyle="--"),
+			"EJ-276D": dict(color="C2", linestyle=";"),
+			"EJ-100": dict(color="C2", linestyle=":"),
+			"LaBr3": dict(color="C3", linestyle="-"),
+			"LaCl3": dict(color="C3", linestyle="--"),
 			"BGO": dict(color="C3", linestyle=";"),
+			"LYSO": dict(color="C3", linestyle=":"),
 			"quartz": dict(color="C0", linestyle="-"),
+			"PMMA": dict(color="C0", linestyle="--"),
 			"silicon": dict(color="C1", linestyle="-"),
 		},
 		args.foil_material,

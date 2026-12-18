@@ -8,7 +8,7 @@ import re
 
 import matplotlib.pyplot as plt
 from numpy import inf, array, isclose, histogram, linspace, empty, zeros_like, genfromtxt, exp, sqrt, concatenate, \
-	quantile, unique, interp, diff, shape, digitize, savetxt, insert
+	quantile, unique, interp, diff, shape, digitize, savetxt, insert, pi
 import numpy as np
 from numpy.typing import NDArray
 from scipy.special import erf
@@ -223,45 +223,55 @@ def calculate_light_yield(deposited_energy: float | NDArray, particle: str, mate
 		raise ValueError(f"I don't know the light yield curve for {particle}s in {material}")
 
 
-def calculate_response_matrix(detector: Detector, energy_bins: NDArray, num_particles=10_000, use_light_yield_correction=True, plot=False) -> dict[str, NDArray]:
+def calculate_response_matrix(detector: Detector, energy_bins: NDArray, num_particles=100_000, beam_shape="rectangular", use_light_yield_correction=True, plot=False) -> dict[str, NDArray]:
 	"""
 	calculate the full response matrix of this detector to electrons, protons, neutrons, and gamma-rays that are uniformly incident across the front face
 	:param detector: the detector design to test.  thresholds will be ignored.
 	:param energy_bins: the energy bins to use for both incident radiation (MeV) and light yield (MeVee)
 	:param num_particles: the number of particles to simulate at each particle type and energy
+	:param beam_shape: the shape of the beam to use: "rectangular" or "ambient"
 	:param use_light_yield_correction: whether to define the rows as light yield (MeVee) or raw deposited energy (MeV)
 	:param plot: whether to show nice visualizations
 	:return: a dict containing a bunch of matrices for different particles
 	"""
 	os.makedirs("results", exist_ok=True)
 
-	matrix = {}
+	matrices = {}
 	for particle in ["electron", "proton", "deuteron", "neutron", "photon"]:
-		matrix[particle] = empty((len(energy_bins) - 1, len(energy_bins) - 1))
-		for j in range(shape(matrix[particle])[1]):
+		matrices[particle] = empty((len(energy_bins) - 1, len(energy_bins) - 1))
+		for j in range(shape(matrices[particle])[1]):
 			E_min = energy_bins[j]
 			E_max = energy_bins[j + 1]
 			energy = Spectrum(f"{(E_min + E_max)/2:.1f} MeV", array([E_min, E_max]), array([1, 1]))
-			matrix[particle][:, j] = histogram(
+			if beam_shape == "rectangular":
+				beam = Beam(particle, energy, shape="rectangular", width=3*detector.width, height=detector.length)
+				area = 3*detector.width*detector.length
+			elif beam_shape == "ambient":
+				world_radius = sqrt(3*detector.width**2 + detector.length**2 + detector.depth**2)/2
+				beam = Beam(particle, energy, shape="ambient", distance=world_radius)
+				area = 4*pi*world_radius**2
+			else:
+				raise ValueError(f"unrecognized shape: {beam_shape!r}")
+			matrices[particle][:, j] = histogram(
 				calculate_response(
 					detector,
-					Beam(particle, energy, shape="rectangular", width=detector.width, height=detector.length),
+					beam,
 					use_light_yield_correction=use_light_yield_correction,
 					num_particles=num_particles)[0],
 				bins=energy_bins,
-			)[0]/num_particles
+			)[0]*area/num_particles  # units of counts/cm⁻²
 		savetxt(
-			f"results/response_matrix_of_{detector.width:.0f}×{detector.length:.0f}_{detector.material_name}_to_{particle}s.txt",
-			insert(insert(matrix[particle], 0, energy_bins[1:], axis=0), 0, energy_bins, axis=1),
+			f"results/response_matrix_of_{detector.width:.0f}×{detector.length:.0f}_{detector.material_name}_to_{beam_shape}_{particle}s.txt",
+			insert(insert(matrices[particle], 0, energy_bins[1:], axis=0), 0, energy_bins, axis=1),
 		)
 
 	if plot:
 		os.makedirs("figures", exist_ok=True)
 		plt.figure(figsize=(4.5, 3.0))
 		for particle, color, default_energy in [("electron", "blue", 16.5), ("proton", "red", 14.0), ("deuteron", "pink", 12.5), ("neutron", "gray", 14.0), ("photon", "green", 10)]:
-			j = digitize(default_energy, energy_bins)
+			j = digitize(default_energy, energy_bins) - 1
 			plt.stairs(
-				matrix[particle][:, j], energy_bins,
+				matrices[particle][:, j], energy_bins,
 				color="tab:" + color,
 				linewidth=1.5,
 				zorder=2,
@@ -271,17 +281,20 @@ def calculate_response_matrix(detector: Detector, energy_bins: NDArray, num_part
 		plt.legend()
 		plt.yscale("log")
 		plt.xlabel("Pulse height (MeVee)" if use_light_yield_correction else "Deposited energy (MeV)")
-		plt.ylabel("Response (probability/bin)")
+		plt.ylabel("Response (probability/bin/cm⁻²)")
 		plt.xlim(0, energy_bins[-1])
-		plt.ylim(1e-3, 1)
+		plt.ylim(detector.width*detector.length*1e-4, detector.width*detector.length*1e-0)
 		plt.tight_layout()
-		plt.savefig(f"figures/response_function_of_{detector.material_name}.pdf")
+		plt.savefig(f"figures/response_functions_of_{detector.width:.0f}×{detector.length:.0f}_{detector.material_name}_{beam_shape}.pdf")
 
-	return matrix
+	return matrices
 
 
 class Detector:
-	def __init__(self, material: str, width: float, length: float, depth: float, foil_material="aluminum", foil_thickness=0.02, lower_threshold=0., upper_threshold=inf):
+	def __init__(
+			self, material: str, width: float, length: float, depth: float,
+			foil_material="aluminum", foil_thickness=0.02,
+			lower_threshold=0., upper_threshold=inf):
 		"""
 		a single channel of an electron detector
 		:param material: the name of the detection material
@@ -304,6 +317,11 @@ class Detector:
 		self.foil_thickness = foil_thickness
 		self.lower_threshold = lower_threshold
 		self.upper_threshold = upper_threshold
+
+	def without_thresholds(self) -> Detector:
+		return Detector(
+			self.material_name, self.width, self.length, self.depth,
+			self.foil_material, self.foil_thickness, lower_threshold=0.0, upper_threshold=inf)
 
 
 def test_spectral_truncation():
@@ -353,20 +371,22 @@ def test_light_yield():
 
 if __name__ == "__main__":
 	parser = ArgumentParser(
-		description="Optimize a set of detector designs for all electron energies at some materials",
-	)
+		description="Optimize a set of detector designs for all electron energies at some materials")
 	parser.add_argument(
-		"--material", type=str,
+		"--material", type=str, required=True,
 		help="The name of the active volume material")
 	parser.add_argument(
-		"--width", type=float,
+		"--width", type=float, required=True,
 		help="The size of each channel in the dispersive direction (cm)")
 	parser.add_argument(
-		"--length", type=float,
+		"--length", type=float, required=True,
 		help="The size of each channel in the nondispersive direction (cm)")
 	parser.add_argument(
-		"--depth", type=float,
+		"--depth", type=float, required=True,
 		help="The size of each channel in the direction of particle travel (cm)")
+	parser.add_argument(
+		"--beam-shape", type=str, choices=["rectangular", "ambient"], default="rectangular",
+		help="Whether the particles should come from the front or from all directions")
 	parser.add_argument(
 		"--use-E-deposited", action="store_true",
 		help="Include this to return a response in terms of deposited energy (MeV) rather than in terms of pulse size (MeVee)")
@@ -378,6 +398,7 @@ if __name__ == "__main__":
 	calculate_response_matrix(
 		Detector(args.material, args.width, args.length, args.depth),
 		linspace(0, 20, 41),
+		beam_shape=args.beam_shape,
 		use_light_yield_correction=not args.use_E_deposited,
 		plot=True)
 	plt.show()

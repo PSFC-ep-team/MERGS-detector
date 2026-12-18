@@ -41,8 +41,8 @@ def scan():
 					signal_to_background[i, j] = .50/calculate_background_sensitivity(
 						"EJ-276D", width, length, depth, foil_material="Al",
 						lower_percentile=50, upper_percentile=100, incident_energy=16.5,
-						include_neutrons=True, include_photons=True, include_crosstalk=False,
-						num_electrons=num_electrons, num_background_particles=100_000)
+						pulse_shape_discrimination=False, coincidence_counting=True,
+						num_electrons=num_electrons, num_background_particles=100_000)[0]
 
 		with h5py.File("results/scan.h5", "w") as file:
 			file["widths"] = widths

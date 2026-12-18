@@ -12,8 +12,6 @@ from optimization import calculate_background_sensitivity, plot_responses, optim
 
 plt.rcParams["font.size"] = 11
 
-IGNORABLE_PULSE_HEIGHT = 0.1  # MeV
-
 _, spectrum_0 = loadtxt("data/gamma0_spectrum_interpol.dat", unpack=True)
 spectrum_energy, spectrum_1 = loadtxt("data/gamma1_spectrum_interpol.dat", unpack=True)
 spectrum = spectrum_0 + spectrum_1
@@ -65,10 +63,11 @@ def compare(materials: list[str], foil_material: str, plot: bool):
 		logging.info(f"plotting summary of {2*len(signal_sensitivities)*len(incident_energies)} {material} detectors...")
 		for i, signal_sensitivity in enumerate(signal_sensitivities):
 			plot_detector_concept(
-				material, signal_sensitivity, incident_energies,
+				signal_sensitivity, incident_energies,
 				optimistic_background_levels[i, :],
 				conservative_background_levels[i, :],
-				count_rates[i, :])
+				count_rates[i, :],
+				filename=f"comparison-{material}-w-{foil_material[:4]}-{signal_sensitivity*100:.0f}")
 
 		logging.info(f"done!")
 	plt.show()
@@ -95,8 +94,9 @@ def optimize_and_evaluate_detector(material: str, foil_material: str, signal_sen
 
 
 def plot_detector_concept(
-		material, signal_sensitivity, incident_energies,
-		optimistic_background_levels, conservative_background_levels, count_rates):
+		signal_sensitivity, incident_energies,
+		optimistic_background_levels, conservative_background_levels, count_rates,
+		filename: str):
 	fig, axs = plt.subplots(nrows=2, ncols=1, sharex="all", gridspec_kw=dict(hspace=0), figsize=(5.0, 5.0))
 
 	for mode, color, label in [("spectrometer", "#dfa11a", "Spectroscopic detector"), ("detector", "#3382d7", "Counting detector")]:
@@ -139,7 +139,7 @@ def plot_detector_concept(
 	axs[1].set_xlabel("Electron energy (MeV)")
 
 	fig.tight_layout()
-	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}.pdf")
+	fig.savefig(f"figures/{filename}.pdf")
 
 	fig, ax = plt.subplots(nrows=1, ncols=1, figsize=(5.0, 3.0))
 
@@ -168,22 +168,17 @@ def plot_detector_concept(
 	ax.set_xlabel("Electron energy (MeV)")
 
 	fig.tight_layout()
-	fig.savefig(f"figures/comparison-{material}-{signal_sensitivity*100:.0f}-sbr.pdf")
+	fig.savefig(f"figures/{filename}-sbr.pdf")
 
 
 def evaluate_detector(material: str, width: float, length: float, depth: float, lower_threshold: float, upper_threshold: float, foil_material: str, incident_energy: float, optimistic: bool, plot_filename: Optional[str] = None) -> tuple[float, float]:
 	""" calculate the range of possible background levels (per signal particle) and the total count rate of this detector """
 	num_background_particles = round(10_000_000/(width*depth*length)**(1/3))
-	background = calculate_background_sensitivity(
+	background, count_rate = calculate_background_sensitivity(
 		material, width, length, depth, lower_threshold, upper_threshold, foil_material, incident_energy,
-		include_photons=True, include_neutrons=not optimistic, include_crosstalk=not optimistic,
+		pulse_shape_discrimination=optimistic and material.startswith("EJ-2"), coincidence_counting=optimistic,
 		num_background_particles=num_background_particles,
 		use_percentiles=False)
-	count_rate = ELECTRON_RATE*(1 + calculate_background_sensitivity(
-		material, width, length, depth, IGNORABLE_PULSE_HEIGHT, inf, foil_material, incident_energy,
-		include_photons=True, include_neutrons=True, include_crosstalk=True,
-		num_background_particles=num_background_particles,
-		use_percentiles=False))
 
 	if plot_filename is not None:
 		logging.debug("plotting the histogram for a detector...")
@@ -213,11 +208,14 @@ if __name__ == "__main__" or __name__ == "__mp_main__":
 
 if __name__ == "__main__":
 	parser = ArgumentParser(
-		description="Optimize a set of detector designs for all electron energies at some materials"
-	)
+		description="Optimize a set of detector designs for all electron energies at some materials")
+	parser.add_argument(
+		"--materials", type=str,
+		help="Comma-separated list of materials to try")
 	parser.add_argument(
 		"--foil-material", type=str, default="aluminum",
-		choices=["aluminum", "tin", "tungsten", "gold", "uranium"])
+		choices=["aluminum", "tin", "tungsten", "gold", "uranium"],
+		help="The name of the material to wrap around each channel")
 	parser.add_argument("--make-plots", action="store_true")
 	args = parser.parse_args()
-	compare(["EJ-276D", "quartz", "PMMA", "LaBr3", "BGO"], args.foil_material, args.make_plots)
+	compare(args.materials.split(","), args.foil_material, args.make_plots)
