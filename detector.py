@@ -47,12 +47,13 @@ def calculate_sensitivity(detector: Detector, beam: Beam, num_particles=10000, u
 		efficiency *= .10  # assume only 10% of photons are measured if it's a scintillator or cherenkov detector
 	α = 0.05 if MATERIAL_DATA[detector.material_name]["information_carrier"] == "photon" else 0
 	β = sqrt(1/efficiency)
-	resolution = lambda light_yield: light_yield * sqrt(α**2 + β**2/light_yield)
+	γ = 10/efficiency
+	resolution = lambda light_yield: sqrt(light_yield**2 * α**2 + light_yield * β**2 + γ**2)
 
 	# truncate the spectrum to save time, since nothing lower than the lower threshold matters
 	if type(beam.energy) is Spectrum:
 		if skip_undetectable_tracks:
-			lower_error = resolution(max(0, detector.lower_threshold))
+			lower_error = resolution(detector.lower_threshold) if detector.lower_threshold > 0 else 0
 			lower_cutoff = min(detector.lower_threshold, quantile(beam.energy.energies, .99, weights=beam.energy.probabilities, method="inverted_cdf")) - 10*lower_error
 			truncated_spectrum, simulated_fraction = beam.energy.truncate(lower_cutoff)
 			beam = Beam(beam.particle_name, truncated_spectrum, beam.shape, beam.diameter, beam.width, beam.height, beam.x, beam.y, beam.distance)
